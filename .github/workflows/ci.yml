@@ -6,7 +6,7 @@ name: CI
 on:
   push:
     # Feature branches are checked by pull_request; avoid a second full matrix on every push.
-    branches: ["main"]
+    branches: ["main", "legacy/0.4"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
