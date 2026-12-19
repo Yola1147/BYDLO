@@ -21,7 +21,7 @@
 | Функция | Windows | Linux | macOS | Android |
 |---|---|---|---|---|
 | VLESS, VMess, Trojan, Shadowsocks, Hysteria 2, TUIC — режим «Прокси» (sing-box, Xray ¹¹) | ✅ | ✅ | ✅ | 🔜 |
-| WireGuard — режим «Прокси» (через sing-box) | ✅ | ✅ | ✅ | 🔜 |
+| WireGuard (`.conf` и `wireguard://`) — «Всё устройство» | ✅ через AmneziaWG | 🧩 через AmneziaWG | через AmneziaWG ² | Только импорт |
 | Системный прокси | ✅ только sing-box | ✅ только sing-box, GNOME и KDE | ✅ sing-box через helper ² | ❌ ¹ |
 | Режим «Всё устройство» (TUN) с sing-box | ✅ | ✅ | 🔜 ² | ✅ `VpnService`, только тестовый APK ¹³ |
 | Режим «Всё устройство» (TUN) с Xray | ✅ ³ | ✅ | 🔜 ² | 🔜 `VpnService` |
@@ -57,7 +57,8 @@
 
 | Функция | Статус |
 |---|---|
-| Импорт из буфера обмена и файла: ссылки, подписки, Clash YAML, `.conf` WireGuard/AmneziaWG, `.ovpn`, свои JSON | ✅ |
+| Импорт из буфера обмена и файла: ссылки, подписки, Clash YAML, `wireguard://`, `.conf` WireGuard/AmneziaWG и `.ovpn` | ✅ |
+| Свои JSON-конфигурации из интерфейса | 🔜 |
 | QR из изображения | ✅ |
 | Перетаскивание файлов на десктопе | 🔜 |
 | «Поделиться» и «Открыть с помощью» на Android: ссылки, файлы, QR; добавление только после подтверждения | ✅ |

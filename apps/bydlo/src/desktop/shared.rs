@@ -111,6 +111,13 @@ impl Desktop {
         Ok(())
     }
 
+    pub(super) fn show_import_report(&self, report: &bydlo_runtime::import::ImportReport) {
+        self.set_import_invalid(report.invalid as i32);
+        self.set_import_duplicates(report.duplicates as i32);
+        self.set_import_options(report.ignored_options as i32);
+        self.set_import_sections(report.extra_sections);
+    }
+
     pub(super) fn show_profiles(&self, profiles: &Profiles, index: usize) {
         let rows = profiles
             .labels()
