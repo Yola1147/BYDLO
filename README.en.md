@@ -40,9 +40,9 @@ We built 0.9 from scratch and deliberately narrowed its scope.
   checksum before its first launch and downloads nothing from GitHub ([ADR-0013](docs/adr/0013-bundled-engines.md) (in Russian)).
 - **Windows, Linux, macOS and Android** ([ADR-0012](docs/adr/0012-android.md) (in Russian)).
 
-The [audit](docs/REIMAGINED-0.9.md) (in Russian) explains what we removed and why.
+[ADR-0006](docs/adr/0006-scope-0.9.md) (in Russian) explains the scope of 0.9.
 The [architecture decision records](docs/adr/README.md) (in Russian) document the decisions.
-See the [roadmap](docs/ROADMAP.md) (in Russian) and [epic #538](https://github.com/endercodezz/BYDLO/issues/538) (in Russian) for development tasks.
+See the [roadmap](docs/ROADMAP.md) (in Russian) and [the 0.9.0 milestone](https://github.com/endercodezz/BYDLO/milestone/10) (in Russian) for development tasks.
 We plan to release a public `0.9.0-beta`, followed by stable `0.9.0` after a week of testing without critical issues.
 
 ### For 0.4 users
@@ -87,7 +87,7 @@ See [docs/BUILD.md](docs/BUILD.md) (in Russian) for details.
 
 ## Documentation
 
-- [Audit and vision for 0.9](docs/REIMAGINED-0.9.md) (in Russian)
+- [Scope of 0.9](docs/adr/0006-scope-0.9.md) (in Russian)
 - [Architecture decision records (ADRs)](docs/adr/README.md) (in Russian)
 - [Roadmap](docs/ROADMAP.md) (in Russian)
 - [Building](docs/BUILD.md) (in Russian) · [Testing](docs/TESTING.md) (in Russian) · [Compatibility](docs/COMPATIBILITY.md) (in Russian)
@@ -100,7 +100,7 @@ See [docs/BUILD.md](docs/BUILD.md) (in Russian) for details.
 
 Issues and pull requests in English are welcome.
 Start with [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for build instructions, network safety rules
-and the issue → branch → pull request workflow. See [epic #538](https://github.com/endercodezz/BYDLO/issues/538) (in Russian) for 0.9 tasks.
+and the issue → branch → pull request workflow. See [the 0.9.0 milestone](https://github.com/endercodezz/BYDLO/milestone/10) (in Russian) for 0.9 tasks.
 
 ## Support the project
 

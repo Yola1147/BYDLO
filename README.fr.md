@@ -32,9 +32,9 @@ Pour la version 0.9, nous avons réécrit le logiciel en limitant volontairement
   moteur avant sa première exécution et ne télécharge rien depuis GitHub ([ADR-0013](docs/adr/0013-bundled-engines.md)).
 - **Windows, Linux, macOS et Android** ([ADR-0012](docs/adr/0012-android.md)).
 
-L’[audit](docs/REIMAGINED-0.9.md) explique quelles fonctionnalités ont été retirées et pourquoi.
+L’[ADR-0006](docs/adr/0006-scope-0.9.md) définit le périmètre de la version 0.9.
 Les [décisions d’architecture](docs/adr/README.md) décrivent les choix retenus.
-La [feuille de route](docs/ROADMAP.md) et le [ticket de suivi nº 538](https://github.com/endercodezz/BYDLO/issues/538)
+La [feuille de route](docs/ROADMAP.md) et le [jalon 0.9.0](https://github.com/endercodezz/BYDLO/milestone/10)
 recensent les travaux prévus. Ces documents sont en russe.
 Une bêta publique `0.9.0-beta` précédera la version stable `0.9.0`, prévue après une semaine de tests sans incident critique.
 
@@ -92,7 +92,7 @@ Pour en savoir plus, consultez [docs/BUILD.md](docs/BUILD.md).
 
 Sauf indication contraire, ces documents sont en russe.
 
-- [Audit et orientations pour la version 0.9](docs/REIMAGINED-0.9.md)
+- [Périmètre de la version 0.9](docs/adr/0006-scope-0.9.md)
 - [Décisions d’architecture (ADR)](docs/adr/README.md)
 - [Feuille de route](docs/ROADMAP.md)
 - [Compilation](docs/BUILD.md) · [Tests](docs/TESTING.md) · [Compatibilité](docs/COMPATIBILITY.md)
@@ -105,7 +105,7 @@ Sauf indication contraire, ces documents sont en russe.
 
 Commencez par le [guide de contribution](CONTRIBUTING.fr.md). Il présente la compilation, les règles de sécurité
 réseau et les étapes à suivre, du ticket à la pull request en passant par la création d’une branche.
-Le [ticket de suivi nº 538](https://github.com/endercodezz/BYDLO/issues/538) regroupe les tâches de la version 0.9.
+Le [jalon 0.9.0](https://github.com/endercodezz/BYDLO/milestone/10) regroupe les tâches de la version 0.9.
 
 ## Soutenir le projet
 

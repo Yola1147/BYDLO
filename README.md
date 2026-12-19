@@ -39,8 +39,8 @@ OpenVPN), [Zapret](https://github.com/Flowseal/zapret-discord-youtube) и
   ничего не скачивается с GitHub ([ADR-0013](docs/adr/0013-bundled-engines.md)).
 - **Windows, Linux, macOS и Android** ([ADR-0012](docs/adr/0012-android.md)).
 
-Почему так и что убрано — в [аудите](docs/REIMAGINED-0.9.md); принятые решения — в [ADR](docs/adr/README.md);
-задачи — в [дорожной карте](docs/ROADMAP.md) и [эпике #538](https://github.com/endercodezz/BYDLO/issues/538).
+[ADR-0006](docs/adr/0006-scope-0.9.md) определяет состав версии. Критерии выпуска и
+задачи — в [дорожной карте](docs/ROADMAP.md) и [milestone 0.9.0](https://github.com/endercodezz/BYDLO/milestone/10).
 Выпуск: публичная `0.9.0-beta`, затем стабильная `0.9.0` после недели тестирования без критических проблем.
 
 ### Пользователям 0.4
@@ -82,7 +82,7 @@ source scripts/env.sh   # PowerShell: . ./scripts/env.ps1
 
 ## Документация
 
-- [Аудит и концепция 0.9](docs/REIMAGINED-0.9.md)
+- [Состав версии 0.9](docs/adr/0006-scope-0.9.md)
 - [Архитектурные решения (ADR)](docs/adr/README.md)
 - [Дорожная карта](docs/ROADMAP.md)
 - [Сборка](docs/BUILD.md) · [Тестирование](docs/TESTING.md) · [Совместимость](docs/COMPATIBILITY.md)
@@ -94,7 +94,7 @@ source scripts/env.sh   # PowerShell: . ./scripts/env.ps1
 ## Как помочь
 
 Начните с [CONTRIBUTING.md](CONTRIBUTING.md): сборка, правила сетевой безопасности и процесс issue → ветка → PR.
-Задачи 0.9 собраны в [эпике #538](https://github.com/endercodezz/BYDLO/issues/538).
+Задачи 0.9 собраны в [milestone 0.9.0](https://github.com/endercodezz/BYDLO/milestone/10).
 
 ## Поддержать нас
 
