@@ -7,7 +7,7 @@
 
 Проект `apps/bydlo-android` собирает отдельное приложение `org.bydlo.preview` для
 Android 8.0 и новее (API 26). В одном отладочном APK находятся библиотеки для
-`arm64-v8a` и `x86_64`. Есть два варианта, оба с отладочной подписью:
+`arm64-v8a` и `x86_64`. Есть два тестовых варианта, оба с отладочной подписью:
 
 - `debug` — Mock Mode: общий экран Slint и имитация подключения через `MockEngine`. Приложение само включает
   `BYDLO_SAFE_DEV` и `BYDLO_MOCK`, разрешения на доступ к сети нет.
@@ -15,7 +15,7 @@ Android 8.0 и новее (API 26). В одном отладочном APK на�
   [TESTING.md](TESTING.md#android-vpn-через-sing-box-677). Нужна библиотека движков. CI собирает этот вариант
   и сохраняет APK как артефакт `bydlo-android-device`, но никогда не запускает.
 
-Релизного варианта с подписью мейнтейнера пока нет (#676).
+Третий вариант, `release`, описан в разделе [«Релизный APK»](#релизный-apk).
 
 Движки собираются отдельно, на Linux с тем же NDK ([ADR-0016](adr/0016-android-go-engines.md)):
 
@@ -56,6 +56,34 @@ Gradle вызывает Cargo для обеих архитектур и клад
 к репозиториям Gradle, Google Maven, Maven Central, crates.io и релизам Skia.
 Тест интерфейса на компьютере запускается в том же окружении командой
 `cargo test --locked -p bydlo-android --lib`. Он не требует SDK или эмулятора.
+
+### Релизный APK
+
+Вариант `release` — приложение `org.bydlo.android` только для `arm64-v8a`, без отладки и Mock Mode, с Rust
+в профиле `release`. Оно устанавливается рядом с тестовой сборкой. Задача `assembleRelease` требует библиотеку
+движков. Без ключа APK получается неподписанным, отладочная подпись не подставляется. В PR CI собирает
+и проверяет именно такой файл.
+
+`versionCode` считается из версии: `0.9.0-beta.1` — 90001, `0.9.0` — 90099.
+
+Подписывает APK только [workflow релиза](../.github/workflows/offline.yml) по тегу. Ключ создаёт мейнтейнер
+на своём компьютере:
+
+```bash
+keytool -genkeypair -storetype PKCS12 -keystore bydlo-release.p12 -alias bydlo \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Затем в настройках репозитория добавляются секреты GitHub Actions:
+
+| Секрет | Значение |
+|---|---|
+| `BYDLO_ANDROID_KEYSTORE` | файл `bydlo-release.p12` в base64 |
+| `BYDLO_ANDROID_KEYSTORE_PASSWORD` | пароль хранилища |
+| `BYDLO_ANDROID_KEY_ALIAS` | `bydlo` |
+
+Без секретов релиз по тегу останавливается с ошибкой. Храните копию ключа и пароль вне GitHub: с другим ключом
+Android не обновит установленное приложение, и пользователям придётся его удалить вместе с профилями.
 
 ## Требования
 
@@ -182,8 +210,9 @@ PR сливают вручную или через GitHub auto-merge (см. [GIT
 | Windows x64 | `bydlo-<версия>-windows-x86_64-setup.exe` |
 | Linux x86_64 | `bydlo-<версия>-linux-x86_64` с расширениями `.deb`, `.rpm`, `.pkg.tar.zst` и `.AppImage` |
 | macOS Apple Silicon | `bydlo-<версия>-macos-aarch64.pkg` |
+| Android, отдельно от архивов | `bydlo-<версия>-android-arm64-v8a.apk` ([подпись](#релизный-apk)) |
 
-Файл `SHA256SUMS` содержит суммы всех архивов, установщиков и пакетов. После проверки CI создаёт черновик
+Файл `SHA256SUMS` содержит суммы всех архивов, установщиков, пакетов и APK. После проверки CI создаёт черновик
 релиза с этими файлами и суммами. Мейнтейнер проверяет его и публикует вручную.
 Тот же job публикует аттестацию сборки (Sigstore, `actions/attest-build-provenance`) для каждого архива,
 установщика, пакета и `SHA256SUMS`; права `id-token: write` и `attestations: write` есть только у него. Описание черновика
@@ -194,7 +223,7 @@ gh attestation verify bydlo-<версия>-linux-x86_64.tar.gz --repo endercodez
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Сборки не подписаны (нет Authenticode и Apple Developer ID). Что видит пользователь при первом запуске
+Сборки для десктопа не подписаны (нет Authenticode и Apple Developer ID). Что видит пользователь при первом запуске
 и как проверить архив — в [VERIFY.md](VERIFY.md).
 Ручной запуск workflow сохраняет только артефакты GitHub Actions.
 
