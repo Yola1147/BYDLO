@@ -1,7 +1,7 @@
 //! Files, images and text through the Android activity (ADR-0012, ADR-0014). It opens the
 //! system file picker, the save dialog and the share sheet and reads the clipboard; content
-//! the user sends to BYDLO from other apps arrives the same way. Results wait in the activity until [`take`] reads
-//! them, so Java never calls into Rust.
+//! the user sends to BYDLO from other apps arrives the same way. Results wait in the activity
+//! until `take` reads them, so Java never calls into Rust.
 
 /// What the user picks, and the type of the content that arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

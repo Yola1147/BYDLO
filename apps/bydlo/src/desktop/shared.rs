@@ -97,7 +97,7 @@ impl Desktop {
         self.set_accent_dark(slint_color(palette.dark));
     }
 
-    fn apply_language(
+    pub(super) fn apply_language(
         &self,
         language: Language,
     ) -> Result<(), slint::SelectBundledTranslationError> {
