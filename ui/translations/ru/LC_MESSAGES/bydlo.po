@@ -372,6 +372,26 @@ msgid "Advanced"
 msgstr "Дополнительно"
 
 msgctxt "Desktop"
+msgid "Import theme"
+msgstr "Импортировать тему"
+
+msgctxt "Desktop"
+msgid "Export theme"
+msgstr "Экспортировать тему"
+
+msgctxt "Desktop"
+msgid "Theme saved."
+msgstr "Тема сохранена."
+
+msgctxt "Desktop"
+msgid "Theme applied."
+msgstr "Тема применена."
+
+msgctxt "Desktop"
+msgid "Invalid or unsupported theme file."
+msgstr "Файл темы повреждён или его формат не поддерживается."
+
+msgctxt "Desktop"
 msgid "Reduce motion"
 msgstr "Уменьшить анимацию"
 

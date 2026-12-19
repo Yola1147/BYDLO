@@ -24,6 +24,7 @@ pub(crate) trait Documents: 'static {
     fn open(&self, kind: Kind) -> bool;
     fn paste(&self) -> bool;
     fn save(&self, bytes: &[u8]) -> bool;
+    fn save_theme(&self, bytes: &[u8]) -> bool;
     fn share(&self, bytes: &[u8]) -> bool;
     fn take(&self) -> Option<Event>;
 }
@@ -42,6 +43,9 @@ impl Documents for Activity {
     fn save(&self, bytes: &[u8]) -> bool {
         transfer::documents::save(bytes).is_ok()
     }
+    fn save_theme(&self, bytes: &[u8]) -> bool {
+        transfer::documents::save_theme(bytes).is_ok()
+    }
     fn share(&self, bytes: &[u8]) -> bool {
         transfer::documents::share(bytes).is_ok()
     }
@@ -56,7 +60,7 @@ pub(crate) struct Pending {
     file: Option<Zeroizing<Vec<u8>>>,
     pub(crate) contents: Option<Contents>,
     /// An export waits for the save dialog; the share sheet needs no answer.
-    exporting: bool,
+    exporting: Option<Notice>,
 }
 
 /// The selected profile of a running connection: an import must not change it.
@@ -142,6 +146,24 @@ pub(crate) fn bind(
         pending.clone(),
     );
 
+    let docs = documents.clone();
+    let state = pending.clone();
+    let weak = ui.as_weak();
+    ui.on_theme_file(move |export| {
+        let Some(ui) = weak.upgrade() else { return };
+        if export {
+            if bydlo_runtime::theme::encode(&ui.prefs()).is_ok_and(|bytes| docs.save_theme(&bytes))
+            {
+                state.borrow_mut().exporting = Some(Notice::ThemeExported);
+                ui.set_transfer_busy(true);
+            } else {
+                ui.set_notice(Notice::TransferWriteFailed);
+            }
+        } else if !docs.open(Kind::Theme) {
+            ui.set_notice(Notice::ReadFailed);
+        }
+    });
+
     for share in [false, true] {
         let data = store.clone();
         let docs = documents.clone();
@@ -166,7 +188,7 @@ pub(crate) fn bind(
                             }
                         } else if docs.save(&bytes) {
                             // Busy until the save dialog reports back through `take`.
-                            state.borrow_mut().exporting = true;
+                            state.borrow_mut().exporting = Some(Notice::TransferExported);
                         } else {
                             ui.set_transfer_busy(false);
                             ui.set_transfer_step(0);
@@ -323,11 +345,13 @@ pub(crate) fn bind(
 }
 
 fn handle(ui: &Desktop, pending: &RefCell<Pending>, importer: &Importer, event: Event) {
-    let exporting = std::mem::take(&mut pending.borrow_mut().exporting);
     match event {
         Event::Opened(opened) => {
-            pending.borrow_mut().exporting = exporting;
-            if exporting || ui.get_transfer_busy() || ui.get_loading() {
+            if pending.borrow().exporting.is_some() || ui.get_transfer_busy() || ui.get_loading() {
+                return;
+            }
+            if opened.kind == Kind::Theme {
+                ui.import_theme_file(&opened.bytes);
                 return;
             }
             if opened.kind != Kind::Transfer
@@ -350,19 +374,20 @@ fn handle(ui: &Desktop, pending: &RefCell<Pending>, importer: &Importer, event: 
             ui.set_transfer_step(2);
         }
         Event::ReadFailed => {
-            pending.borrow_mut().exporting = exporting;
             ui.set_notice(Notice::ReadFailed);
         }
-        Event::Saved | Event::SaveFailed | Event::Cancelled if exporting => {
+        Event::Saved | Event::SaveFailed | Event::Cancelled => {
+            let Some(success) = pending.borrow_mut().exporting.take() else {
+                return;
+            };
             ui.set_transfer_busy(false);
             ui.set_transfer_step(0);
             match event {
-                Event::Saved => ui.set_notice(Notice::TransferExported),
+                Event::Saved => ui.set_notice(success),
                 Event::SaveFailed => ui.set_notice(Notice::TransferWriteFailed),
                 _ => {}
             }
         }
-        Event::Saved | Event::SaveFailed | Event::Cancelled => {}
     }
 }
 
@@ -391,6 +416,9 @@ pub(crate) mod tests {
         fn save(&self, bytes: &[u8]) -> bool {
             self.saved.borrow_mut().push(bytes.to_vec());
             true
+        }
+        fn save_theme(&self, bytes: &[u8]) -> bool {
+            self.save(bytes)
         }
         fn share(&self, bytes: &[u8]) -> bool {
             self.save(bytes)
@@ -425,6 +453,13 @@ pub(crate) mod tests {
         let handle = |ui: &Desktop, pending: &RefCell<Pending>, event| {
             handle(ui, pending, &importer, event);
         };
+        let theme = br##"{"version":1,"theme":"dark","accent":"#abcdef","tinted":true}"##;
+        handle(&ui, &pending, opened(Kind::Theme, false, None, theme));
+        assert_eq!(ui.get_notice(), Notice::ThemeImported);
+        assert!(ui.get_tinted());
+        handle(&ui, &pending, opened(Kind::Theme, false, None, b"{}"));
+        assert_eq!(ui.get_notice(), Notice::ThemeInvalid);
+        assert!(ui.get_tinted());
         let large = vec![0; IMPORT_BYTES + 1];
         handle(&ui, &pending, opened(Kind::Transfer, false, None, &large));
         assert_eq!(ui.get_notice(), Notice::TransferInvalid);
@@ -440,16 +475,16 @@ pub(crate) mod tests {
         assert_eq!(ui.get_notice(), Notice::None);
         ui.set_transfer_step(1);
         ui.set_transfer_busy(true);
-        pending.borrow_mut().exporting = true;
+        pending.borrow_mut().exporting = Some(Notice::TransferExported);
         handle(&ui, &pending, Event::Saved);
         assert_eq!(ui.get_notice(), Notice::TransferExported);
         assert!(!ui.get_transfer_busy());
         assert_eq!(ui.get_transfer_step(), 0);
-        pending.borrow_mut().exporting = true;
+        pending.borrow_mut().exporting = Some(Notice::TransferExported);
         ui.set_transfer_busy(true);
         handle(&ui, &pending, Event::Cancelled);
         assert!(!ui.get_transfer_busy());
-        pending.borrow_mut().exporting = true;
+        pending.borrow_mut().exporting = Some(Notice::TransferExported);
         ui.set_transfer_busy(true);
         handle(&ui, &pending, Event::SaveFailed);
         assert!(!ui.get_transfer_busy());

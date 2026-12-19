@@ -3,6 +3,7 @@ mod import;
 mod shared;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod tools;
 mod transfer;
 mod vpn;
@@ -203,6 +204,7 @@ pub(super) fn run(policy: SafetyPolicy) -> Result<(), Box<dyn std::error::Error>
 
     let vpn = Rc::new(RefCell::new(Vpn::default()));
     import::bind(&ui, vpn.clone(), store.clone())?;
+    theme::bind(&ui);
     transfer::bind(&ui, vpn.clone(), store.clone());
     let client = Client::online(policy).ok();
     let log = client.as_ref().map(Client::request_log).unwrap_or_default();
