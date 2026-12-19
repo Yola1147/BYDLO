@@ -1,4 +1,9 @@
 use super::*;
+use crate::{
+    profiles::ProfileEdit,
+    storage::Loaded,
+    vault::{Vault, VaultError},
+};
 use bydlo_core::import::parse_subscription;
 use bydlo_platform::KeyringUnavailable;
 use std::cell::RefCell;
@@ -36,6 +41,96 @@ fn device(links: &str) -> (tempfile::TempDir, Store, Keys, Profiles) {
             .0
     };
     (dir, store, keys, profiles)
+}
+
+#[test]
+fn edit_roundtrip_preserves_active_profile_and_exports_new_name() {
+    let (dir, store, keys, original) = device(
+        "socks://alice:private-password@example.org:1080#Home\nsocks://example.net:1080#Work",
+    );
+    let Loaded::Current(state) = store.load().unwrap() else {
+        panic!()
+    };
+    let vault = Vault::new(&store, &keys);
+    let encrypted = std::fs::read(dir.path().join("secrets.bin")).unwrap();
+    let edit = |index, action| original.edit_with(Some(&store), &keys, index, action, Some(1));
+    assert!(matches!(
+        edit(1, ProfileEdit::Delete),
+        Err(ProfileError::Active)
+    ));
+    for name in ["  ", "two\nlines", &"a".repeat(81)] {
+        assert!(matches!(
+            edit(0, ProfileEdit::Rename(name.into())),
+            Err(ProfileError::InvalidName)
+        ));
+    }
+    let renamed = edit(1, ProfileEdit::Rename("  Офис  ".into()))
+        .unwrap()
+        .profiles;
+    assert_eq!(
+        std::fs::read(dir.path().join("secrets.bin")).unwrap(),
+        encrypted
+    );
+    assert!(matches!(
+        edit(0, ProfileEdit::Delete),
+        Err(ProfileError::Changed)
+    ));
+    let edited = renamed
+        .edit_with(Some(&store), &keys, 0, ProfileEdit::Delete, Some(1))
+        .unwrap();
+    assert!(!edited.cleanup_pending);
+    let loaded = Profiles::load_with(&store, &keys).unwrap();
+    assert!(loaded.items().eq(edited.profiles.items()));
+    assert_eq!(loaded.labels().len(), 1);
+    assert!(matches!(
+        vault.unlock_profile(&state.profiles[0]),
+        Err(VaultError::Invalid)
+    ));
+    assert!(vault.unlock_profile(&state.profiles[1]).is_ok());
+    let file = dir.path().join("renamed.bydlo");
+    export_with(&store, &keys, &file, &password(PASSWORD), false).unwrap();
+    let contents = open(&file, &password(PASSWORD)).unwrap();
+    assert_eq!(contents.profiles.len(), 1);
+    assert_eq!(contents.profiles[0].profile.name.as_deref(), Some("Офис"));
+}
+
+#[test]
+fn interrupted_delete_follows_the_committed_state_and_repairs_backup() {
+    let (dir, store, keys, _) = device("socks://alice:private-password@example.org:1080#Home");
+    let Loaded::Current(mut state) = store.load().unwrap() else {
+        panic!()
+    };
+    let removed = state.profiles.remove(0);
+    let pending = dir.path().join("profile-delete.pending");
+    let vault = Vault::new(&store, &keys);
+    // Crash before the public commit: the credential must still work.
+    std::fs::write(&pending, &removed.id).unwrap();
+    assert_eq!(
+        Profiles::load_with(&store, &keys).unwrap().labels().len(),
+        1
+    );
+    assert!(vault.unlock_profile(&removed).is_ok());
+    assert!(!pending.exists());
+
+    // Crash after the public commit, before either backup or vault cleanup.
+    std::fs::write(&pending, &removed.id).unwrap();
+    store.save(&state).unwrap();
+    assert!(vault.unlock_profile(&removed).is_ok());
+    assert_eq!(
+        Profiles::load_with(&store, &keys).unwrap().labels().len(),
+        0
+    );
+    assert!(matches!(
+        vault.unlock_profile(&removed),
+        Err(VaultError::Invalid)
+    ));
+    assert!(!pending.exists());
+    std::fs::write(dir.path().join("state.json"), b"broken").unwrap();
+    store.restore_backup().unwrap();
+    assert_eq!(
+        Profiles::load_with(&store, &keys).unwrap().labels().len(),
+        0
+    );
 }
 
 #[test]

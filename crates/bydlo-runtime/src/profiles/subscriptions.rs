@@ -217,6 +217,38 @@ mod tests {
     }
 
     #[test]
+    fn deleting_one_member_keeps_the_rest_refreshable() {
+        use crate::profiles::ProfileEdit;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        let keys = Keys::default();
+        let mut client = Client::new(Fake(Some(
+            "socks://example.org:1080#One\nsocks://example.net:1080#Two",
+        )));
+        let (original, _) = Profiles::default()
+            .change_with(&store, &keys, Some(&mut client), Change::add("A", URL))
+            .unwrap();
+        let remaining = original
+            .edit_with(Some(&store), &keys, 0, ProfileEdit::Delete, None)
+            .unwrap()
+            .profiles;
+        let loaded = Profiles::load_with(&store, &keys).unwrap();
+        assert!(loaded.items().eq(remaining.items()));
+        assert_eq!(loaded.labels().len(), 1);
+        assert_eq!(loaded.subscription_names().next(), Some("A"));
+        let mut refresh = Client::new(Fake(Some(NEW)));
+        let (updated, _) = remaining
+            .change_with(&store, &keys, Some(&mut refresh), Change::Refresh(0))
+            .unwrap();
+        updated
+            .edit_with(Some(&store), &keys, 0, ProfileEdit::Delete, None)
+            .unwrap();
+        let empty = Profiles::load_with(&store, &keys).unwrap();
+        assert_eq!(empty.subscription_names().next(), None);
+        assert_eq!(empty.labels().len(), 0);
+    }
+
+    #[test]
     fn revisions_are_isolated_and_survive_restart_and_backup_restore() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::at(dir.path().into());

@@ -350,6 +350,18 @@ impl<K: KeyStore> Vault<K> {
         Ok(saved)
     }
 
+    pub(crate) fn remove_locked(&self, id: &str) -> Result<(), VaultError> {
+        let mut data = self.profiles()?;
+        if data.profiles_v1.remove(id).is_some() {
+            data.feeds.retain_mut(|feed| {
+                feed.members.retain(|member| member != id);
+                !feed.members.is_empty()
+            });
+            self.save_records(&data)?;
+        }
+        Ok(())
+    }
+
     // Only after state.json and state.bak have both been published.
     #[cfg(not(target_os = "android"))]
     pub(crate) fn compact_feeds(

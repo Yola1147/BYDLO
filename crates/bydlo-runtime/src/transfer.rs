@@ -3,7 +3,7 @@
 //! imported profiles through the regular import path. No network, no logging of paths,
 //! passwords or contents.
 use crate::{
-    profiles::{ProfileError, Profiles},
+    profiles::{ProfileError, Profiles, clone_profile},
     storage::{Accent, Settings, Store, Theme, atomic},
 };
 use bydlo_core::{
@@ -190,30 +190,6 @@ fn appearance(settings: &Settings) -> Appearance {
         .into(),
         accent: settings.accent.0.to_string(),
         tinted: settings.tinted,
-    }
-}
-
-fn clone_profile(p: &bydlo_core::profile::ImportedProfile) -> bydlo_core::profile::ImportedProfile {
-    use bydlo_core::profile::{Credentials, ImportedProfile};
-    let s = |v: &Secret<String>| Secret::new(v.expose().clone());
-    ImportedProfile {
-        profile: p.profile.clone(),
-        credentials: match &p.credentials {
-            Credentials::Anonymous => Credentials::Anonymous,
-            Credentials::Login { username, password } => Credentials::Login {
-                username: s(username),
-                password: s(password),
-            },
-            Credentials::Uuid(id) => Credentials::Uuid(Secret::new(*id.expose())),
-            Credentials::Password(v) => Credentials::Password(s(v)),
-            Credentials::Tuic { uuid, password } => Credentials::Tuic {
-                uuid: Secret::new(*uuid.expose()),
-                password: s(password),
-            },
-            Credentials::OpenVpn(v) => Credentials::OpenVpn(s(v)),
-            Credentials::AmneziaWg(v) => Credentials::AmneziaWg(s(v)),
-        },
-        options: Secret::new(p.options.expose().clone()),
     }
 }
 

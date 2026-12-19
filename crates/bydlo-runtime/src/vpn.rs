@@ -182,6 +182,8 @@ impl<N: Native> Tunnel<N> {
 }
 
 #[cfg(target_os = "android")]
+pub(crate) use process::profile_removed;
+#[cfg(target_os = "android")]
 pub use process::{active, begin, connect, disconnect, end, run, status, watch};
 
 #[cfg(target_os = "android")]
@@ -222,8 +224,13 @@ mod process {
         }
     }
 
-    /// The profile of the current connection, for a window that opens later. Imports only
-    /// append profiles, so its index stays valid.
+    pub(crate) fn profile_removed(index: usize) {
+        let _ = SELECTED.fetch_update(Relaxed, Relaxed, |selected| {
+            (selected > index).then(|| selected - 1)
+        });
+    }
+
+    /// The profile of the current connection, for a window that opens later.
     pub fn active() -> Option<usize> {
         (!matches!(status(), Status::Idle | Status::Failed(_))).then(|| SELECTED.load(Relaxed))
     }

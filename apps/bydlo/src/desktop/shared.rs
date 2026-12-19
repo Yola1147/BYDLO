@@ -3,7 +3,7 @@
 use super::generated::{AccentPreset, Desktop, Language, Notice, Phase, ProfileRow, StorageState};
 use bydlo_runtime::{
     color::{self, Rgb},
-    profiles::{ProfileError, Profiles},
+    profiles::{ProfileEdit, ProfileError, Profiles},
     storage::{Accent, Language as AppLanguage, Loaded, Settings, Store, StoreError, Theme},
 };
 use slint::ComponentHandle;
@@ -223,6 +223,84 @@ impl Desktop {
         self.set_import_sections(report.extra_sections);
     }
 
+    pub(super) fn bind_profile_edits(
+        &self,
+        store: Option<Arc<Store>>,
+        current: impl Fn() -> Profiles + 'static,
+        replace: impl Fn(Profiles) + 'static,
+    ) {
+        let weak = self.as_weak();
+        let replace = Rc::new(replace);
+        self.on_edit_profile(move |row, name, delete| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Ok(index) = usize::try_from(row) else {
+                return;
+            };
+            if ui.get_loading() || ui.get_transfer_busy() || ui.get_transfer_step() != 0 {
+                return;
+            }
+            let mut selected = ui.get_selected().max(0) as usize;
+            let active = (ui.get_phase() != Phase::Idle).then_some(selected);
+            #[cfg(target_os = "android")]
+            let active = bydlo_runtime::vpn::active().or(active);
+            if delete && active == Some(index) {
+                ui.set_notice(Notice::ActiveProfile);
+                return;
+            }
+            let profiles = current();
+            let store = store.clone();
+            let edit = if delete {
+                ProfileEdit::Delete
+            } else {
+                ProfileEdit::Rename(name.to_string())
+            };
+            let replace = replace.clone();
+            ui.set_loading(true);
+            let (send, receive) = tokio::sync::oneshot::channel();
+            let worker = std::thread::Builder::new()
+                .name("profile-edit".into())
+                .spawn(move || {
+                    let _ = send.send(profiles.edit(store.as_deref(), index, edit, active));
+                });
+            let weak = ui.as_weak();
+            if worker.is_err()
+                || slint::spawn_local(async move {
+                    let result = receive.await;
+                    let Some(ui) = weak.upgrade() else { return };
+                    ui.set_loading(false);
+                    match result {
+                        Ok(Ok(edited)) => {
+                            let profiles = edited.profiles;
+                            if delete && index < selected {
+                                selected -= 1;
+                            }
+                            selected = selected.min(profiles.labels().len().saturating_sub(1));
+                            ui.show_profiles(&profiles, selected);
+                            replace(profiles);
+                            if edited.cleanup_pending {
+                                ui.set_notice(Notice::CleanupPending);
+                            } else if matches!(
+                                ui.get_notice(),
+                                Notice::InvalidName
+                                    | Notice::ActiveProfile
+                                    | Notice::DuplicateProfiles
+                                    | Notice::ProfilesAdded
+                            ) {
+                                ui.set_notice(Notice::None);
+                            }
+                        }
+                        Ok(Err(error)) => ui.set_notice(profile_error(error)),
+                        Err(_) => ui.set_notice(Notice::ProfileStorageFailed),
+                    }
+                })
+                .is_err()
+            {
+                ui.set_loading(false);
+                ui.set_notice(Notice::ProfileStorageFailed);
+            }
+        });
+    }
+
     pub(super) fn show_profiles(&self, profiles: &Profiles, index: usize) {
         let names = profiles
             .subscription_names()
@@ -247,6 +325,8 @@ fn slint_color(Rgb(r, g, b): Rgb) -> slint::Color {
 
 pub(super) fn profile_error(error: ProfileError) -> Notice {
     match error {
+        ProfileError::Active => Notice::ActiveProfile,
+        ProfileError::InvalidName => Notice::InvalidName,
         ProfileError::Limit => Notice::ProfileLimit,
         ProfileError::Duplicate => Notice::DuplicateProfiles,
         ProfileError::Changed => Notice::ProfilesChanged,
