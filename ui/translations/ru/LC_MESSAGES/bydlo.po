@@ -388,6 +388,10 @@ msgid "Invalid or unsupported theme file."
 msgstr "Файл темы повреждён или его формат не поддерживается."
 
 msgctxt "Desktop"
+msgid "Reduce motion"
+msgstr "Уменьшить анимацию"
+
+msgctxt "Desktop"
 msgid "Blue surface palette"
 msgstr "Голубая палитра поверхностей"
 

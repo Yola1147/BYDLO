@@ -73,6 +73,8 @@ pub struct Settings {
     pub theme: Theme,
     pub accent: Accent,
     pub tinted: bool,
+    #[serde(default)]
+    pub reduce_motion: bool,
     pub tray: bool,
     pub retry: bool,
     pub bypass: bool,
