@@ -7,6 +7,8 @@ export enum Phase { idle, connecting, connected, stopping }
 export enum Notice {
     none,
     invalid-subscription,
+    subscription-failed,
+    subscription-saved,
     invalid-file,
     transfer-disabled,
     read-failed,
@@ -402,7 +404,7 @@ export component Desktop inherits Window {
         || notice == Notice.unsupported-options
         || notice == Notice.xray-plain-vless
         || notice == Notice.version-mismatch;
-    private property <bool> informational: notice == Notice.import-report || notice == Notice.entries-skipped
+    private property <bool> informational: notice == Notice.subscription-saved || notice == Notice.import-report || notice == Notice.entries-skipped
         || notice == Notice.report-copied || notice == Notice.link-copied || notice == Notice.telegram-saved || notice == Notice.telegram-changed
         || notice == Notice.duplicate-profiles || notice == Notice.profiles-added || notice == Notice.driver-installed
         || notice == Notice.helper-installed || notice == Notice.helper-removed
@@ -439,7 +441,7 @@ export component Desktop inherits Window {
     in property <bool> transfer-has-appearance;
     // Desktop: real profiles only (not Mock or Safe Dev). Android: the share sheet as well.
     in property <bool> transfer-available;
-    out property <bool> can-drop-file: editing < 0 && !loading && !login-open && !consent-open
+    out property <bool> can-drop-file: editing < 0 && !loading && !subscriptions-open && !login-open && !consent-open
         && helper-step == 0 && transfer-step == 0 && !transfer-busy;
     in property <bool> share-available;
     callback share-transfer(string, bool);
@@ -479,6 +481,11 @@ export component Desktop inherits Window {
     callback zapret();
     callback copy-link();
     callback import-source(int);
+    callback subscription(int, bool, string, string);
+    in property <[string]> subscription-names;
+    private property <bool> subscriptions-open;
+    out property <bool> can-manage-subscriptions: !android && !mock && !safe && !loading
+        && !transfer-busy && phase == Phase.idle && storage-state == StorageState.ready;
     callback quit();
     changed theme => { Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown; }
     private property <color> surface: Palette.background;
@@ -497,10 +504,12 @@ export component Desktop inherits Window {
     out property <string> status: phase == Phase.connecting ? @tr("Connecting…") :
         phase == Phase.connected ? (device-active ? @tr("Connected · whole device") : @tr("Connected")) :
         phase == Phase.stopping ? @tr("Stopping…") : @tr("Disconnected");
-    out property <bool> can-toggle: phase != Phase.stopping && (phase != Phase.idle || (!loading && selected >= 0 && selected < profiles.length));
+    out property <bool> can-toggle: !subscriptions-open && phase != Phase.stopping && (phase != Phase.idle || (!loading && selected >= 0 && selected < profiles.length));
     background: canvas;
     animate background { duration: 160ms * Metrics.motion-scale; }
     private property <string> notice-text: {
+        if notice == Notice.subscription-failed { return @tr("Check the subscription name, HTTPS URL and server list. No changes were saved."); }
+        if notice == Notice.subscription-saved { return @tr("Subscriptions updated."); }
         if notice == Notice.invalid-subscription { return @tr("Check the link or subscription."); }
         if notice == Notice.invalid-file { return @tr("Unsupported or damaged import file."); }
         if notice == Notice.transfer-disabled { return @tr("Transfer is disabled in this mode."); }
@@ -727,7 +736,7 @@ export component Desktop inherits Window {
                                 Rectangle { width: 1.5px; height: 16px; background: add.ink; }
                                 sources := PopupWindow {
                                     x: add.width - self.width; y: add.height + 3px;
-                                    width: 212px; height: 40px + 3 * Metrics.target;
+                                    width: 212px; height: 40px + (root.android ? 3 : 4) * Metrics.target;
                                     close-policy: close-on-click-outside;
                                     forward-focus: keys;
                                     keys := FocusScope {
@@ -760,6 +769,11 @@ export component Desktop inherits Window {
                                                         }
                                                         Text { text: source; color: root.ink; font-size: 14px; vertical-alignment: center; }
                                                     }
+                                                }
+                                                if !root.android : Action {
+                                                    label: @tr("Subscription by URL"); ink: root.highlight;
+                                                    enabled: root.can-manage-subscriptions;
+                                                    activate => { root.subscriptions-open = true; sources.close(); }
                                                 }
                                             }
                                         }
@@ -1365,6 +1379,10 @@ export component Desktop inherits Window {
                     text: @tr("“{}” and its saved credentials will be removed from this device.", root.profiles[root.editing].name);
                     color: root.ink; wrap: word-wrap;
                 }
+                if root.confirm-delete && root.subscription-names.length > 0 : Text {
+                    text: @tr("Deleting the last profile of a subscription also removes that subscription.");
+                    color: root.muted; wrap: word-wrap;
+                }
                 if root.editing-active : Text {
                     text: @tr("Disconnect before deleting this profile.");
                     color: root.muted; wrap: word-wrap;
@@ -1388,6 +1406,48 @@ export component Desktop inherits Window {
                             root.edit-profile(root.editing, root.draft-name, root.confirm-delete);
                             root.editing = -1;
                         }
+                    }
+                }
+            }
+        }
+    }
+    if root.subscriptions-open : Rectangle {
+        width: root.width; height: root.height; background: #000000.with-alpha(0.45);
+        TouchArea { }
+        Rectangle {
+            width: min(root.width - 32px, 420px); height: subscriptions.preferred-height;
+            background: root.dark ? root.canvas.brighter(0.45) : #ffffff;
+            border-color: root.line; border-width: 1px; border-radius: 8px;
+            subscriptions := VerticalLayout {
+                padding: 18px; spacing: 10px;
+                Text { text: @tr("Subscription by URL"); color: root.ink; font-size: 16px; font-weight: 600; }
+                if root.subscription-names.length > 0 : VerticalLayout {
+                    spacing: 6px;
+                    saved := ComboBox { model: root.subscription-names; current-index: 0; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Action {
+                            label: @tr("Refresh"); ink: root.highlight; outlined: true;
+                            activate => { root.subscription(saved.current-index, false, "", ""); root.subscriptions-open = false; }
+                        }
+                        Action {
+                            label: @tr("Remove with servers"); ink: root.ink;
+                            activate => { root.subscription(saved.current-index, true, "", ""); root.subscriptions-open = false; }
+                        }
+                    }
+                }
+                feed-name := LineEdit { placeholder-text: @tr("New subscription name"); }
+                address := LineEdit { placeholder-text: @tr("HTTPS URL"); input-type: InputType.password; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Action {
+                        label: @tr("Dialog" => "Cancel"); ink: root.ink;
+                        activate => { root.subscriptions-open = false; }
+                    }
+                    Action {
+                        label: @tr("Add"); ink: root.highlight; outlined: true;
+                        enabled: feed-name.text != "" && address.text != "";
+                        activate => { root.subscription(-1, false, feed-name.text, address.text); root.subscriptions-open = false; }
                     }
                 }
             }

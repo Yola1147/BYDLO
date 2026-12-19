@@ -13,6 +13,15 @@ use std::sync::Arc;
 #[cfg(target_os = "linux")]
 pub(crate) mod key_file;
 
+#[cfg(not(target_os = "android"))]
+pub mod subscriptions;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) name: String,
+    pub(crate) members: Vec<String>,
+}
+
 pub const MAX_PROFILES: usize = 2048;
 const PENDING_DELETE: &str = "profile-delete.pending";
 
@@ -74,7 +83,7 @@ fn finish_delete<K: bydlo_platform::KeyStore>(
 
 #[derive(Default, Clone)]
 #[allow(missing_debug_implementations)]
-pub struct Profiles(pub(crate) Vec<Arc<ImportedProfile>>);
+pub struct Profiles(pub(crate) Vec<Arc<ImportedProfile>>, Vec<Source>);
 // Bucket by public fields only. Equality also checks credentials and options.
 #[derive(PartialEq, Eq)]
 struct Entry<'a>(&'a ImportedProfile);
@@ -227,7 +236,9 @@ impl Profiles {
         let keys = key_file::select(store, keys, state.settings.linux_key_file);
         let vault = Vault::new(store, keys);
         finish_delete(store, &vault, &state)?;
-        if !self.items().eq(vault.unlock_all(&state.profiles)?.iter()) {
+        let mut feeds = Vec::new();
+        let items = vault.unlock_all(&state.profiles, &mut feeds)?;
+        if feeds != self.1 || !self.items().eq(items.iter()) {
             return Err(ProfileError::Changed);
         }
         if !deleting {
@@ -238,6 +249,10 @@ impl Profiles {
             store.save_locked(&state)?;
         } else {
             let removed = state.profiles.remove(index);
+            result.profiles.1.retain_mut(|feed| {
+                feed.members.retain(|member| member != &removed.id);
+                !feed.members.is_empty()
+            });
             crate::storage::atomic(
                 &store.directory().join(PENDING_DELETE),
                 removed.id.as_bytes(),
@@ -270,7 +285,8 @@ impl Profiles {
         let vault = Vault::new(store, keys);
         finish_delete(store, &vault, &state)?;
         // Validate the current bindings before publishing any additional record.
-        let mut items = vault.unlock_all(&state.profiles)?;
+        let mut feeds = Vec::new();
+        let mut items = vault.unlock_all(&state.profiles, &mut feeds)?;
         if let Some((i, active)) = pinned
             && items.get(i) != Some(active)
         {
@@ -293,7 +309,14 @@ impl Profiles {
             store.save_locked(&state)?;
             items.extend(new);
         }
-        Ok((Self(items.into_iter().map(Arc::new).collect()), index))
+        Ok((
+            Self(items.into_iter().map(Arc::new).collect(), feeds),
+            index,
+        ))
+    }
+
+    pub fn subscription_names(&self) -> impl Iterator<Item = &str> {
+        self.1.iter().map(|source| source.name.as_str())
     }
 
     /// Unlocked profiles for internal runtime operations.

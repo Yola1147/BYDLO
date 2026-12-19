@@ -1076,6 +1076,10 @@ msgid "Profile deleted. Reopen the app to finish removing its secrets."
 msgstr "Профиль удалён. Перезапустите приложение, чтобы завершить удаление секретов."
 
 msgctxt "Desktop"
+msgid "Deleting the last profile of a subscription also removes that subscription."
+msgstr "При удалении последнего профиля подписки удалится и сама подписка."
+
+msgctxt "Desktop"
 msgid "Delete profile?"
 msgstr "Удалить профиль?"
 
@@ -1094,3 +1098,35 @@ msgstr "Удалить…"
 msgctxt "Desktop"
 msgid "Delete"
 msgstr "Удалить"
+
+msgctxt "Desktop"
+msgid "Subscription by URL"
+msgstr "Подписка по ссылке"
+
+msgctxt "Desktop"
+msgid "New subscription name"
+msgstr "Название новой подписки"
+
+msgctxt "Desktop"
+msgid "HTTPS URL"
+msgstr "Ссылка HTTPS"
+
+msgctxt "Desktop"
+msgid "Refresh"
+msgstr "Обновить"
+
+msgctxt "Desktop"
+msgid "Remove with servers"
+msgstr "Удалить с серверами"
+
+msgctxt "Desktop"
+msgid "Add"
+msgstr "Добавить"
+
+msgctxt "Desktop"
+msgid "Subscriptions updated."
+msgstr "Подписки обновлены."
+
+msgctxt "Desktop"
+msgid "Check the subscription name, HTTPS URL and server list. No changes were saved."
+msgstr "Проверьте название подписки, HTTPS-ссылку и список серверов. Изменения не сохранены."
