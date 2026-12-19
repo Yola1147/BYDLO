@@ -224,7 +224,7 @@ component Dial inherits Command {
     in property <string> status;
     in property <bool> empty;
     private property <bool> compact: root.width < 350px;
-    accessible-label: status + ". " + label;
+    accessible-label: root.status + ". " + root.label;
     border-radius: 16px;
     border-width: 0px;
     background: root.ink;
