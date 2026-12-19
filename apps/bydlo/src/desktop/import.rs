@@ -20,7 +20,10 @@ pub(super) fn bind(
         )?)?;
         ui.show_profiles(&state.profiles, 0);
     }
-    if !ui.get_mock() && !ui.get_safe() {
+    if !ui.get_mock()
+        && !ui.get_safe()
+        && ui.get_storage_state() == super::generated::StorageState::Ready
+    {
         update_profiles(ui, state.clone(), store.clone(), None);
     }
 
