@@ -19,7 +19,7 @@ import java.io.FileNotFoundException
 class TransferProvider : ContentProvider() {
     companion object {
         const val NAME = "profiles.bydlo"
-        const val AUTHORITY = "org.bydlo.preview.transfer"
+        const val AUTHORITY = BuildConfig.APPLICATION_ID + ".transfer"
         val URI: Uri = Uri.parse("content://$AUTHORITY/$NAME")
 
         private fun file(context: Context) = File(File(context.cacheDir, "transfer"), NAME)
