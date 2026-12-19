@@ -39,7 +39,7 @@ pub(super) fn bind(ui: &Desktop, policy: SafetyPolicy, state: Rc<RefCell<Vpn>>, 
         }
         let mut clipboard = clipboard.borrow_mut();
         if clipboard.is_none() {
-            clipboard = arboard::Clipboard::new().ok();
+            *clipboard = arboard::Clipboard::new().ok();
         }
         let copied = clipboard
             .as_mut()
