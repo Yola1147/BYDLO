@@ -83,7 +83,7 @@ fn fixture(platform: Platform) -> (Session<Fake>, Settings) {
 fn safety_and_validation_precede_operations() {
     let (mut session, mut settings) = fixture(Platform::Linux);
     for policy in [
-        SafetyPolicy::default().with_saved_mock(true),
+        SafetyPolicy::from_sources(|_| None, ["--mock"]),
         SafetyPolicy::from_sources(|_| Some("1".into()), [""]),
     ] {
         session.policy = policy;

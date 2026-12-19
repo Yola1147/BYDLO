@@ -7,6 +7,8 @@ export enum Phase { idle, connecting, connected, stopping }
 export enum Notice {
     none,
     invalid-subscription,
+    invalid-file,
+    transfer-disabled,
     read-failed,
     invalid-qr,
     entries-skipped,
@@ -40,10 +42,14 @@ export enum Notice {
     zapret-failed,
     language-switch-failed,
     autostart-failed,
+    theme-exported,
+    theme-imported,
+    theme-invalid,
     transfer-exported,
     transfer-invalid,
     transfer-newer,
     transfer-write-failed,
+    unsupported-options,
     xray-plain-vless,
     version-mismatch,
     helper-installed,
@@ -289,6 +295,8 @@ export component Desktop inherits Window {
         ? @tr("Nix · To update, run nix flake update bydlo in your system configuration, then nixos-rebuild switch. For nix run, add --refresh.") : "";
     in property <string> openvpn-version;
     in property <string> local-proxy;
+    in property <bool> connection-lost;
+    out property <string> loss-message: @tr("VPN connection lost.");
     out property <string> tray-open: @tr("Open");
     out property <string> tray-toggle: phase == Phase.idle ? @tr("Connect") : @tr("Disconnect");
     out property <string> tray-quit: @tr("Quit");
@@ -300,7 +308,7 @@ export component Desktop inherits Window {
     in property <[AccentPreset]> accent-presets;
     /// Applies a colour; `typed` is a live edit, applied only once complete.
     callback pick-accent(string, bool) -> bool;
-    private property <bool> accent-invalid;
+    in-out property <bool> accent-invalid;
     in-out property <bool> tinted;
     in-out property <bool> reduce-motion <=> Metrics.reduce-motion;
     in-out property <bool> minimize;
@@ -360,11 +368,13 @@ export component Desktop inherits Window {
         || notice == Notice.connection-failed || notice == Notice.proxy-recovery-required || notice == Notice.proxy-unsupported
         || notice == Notice.protocol-unsupported || notice == Notice.vpn-permission || notice == Notice.helper-required
         || notice == Notice.awg-missing || notice == Notice.openvpn-missing || notice == Notice.driver-required
+        || notice == Notice.unsupported-options
         || notice == Notice.xray-plain-vless
         || notice == Notice.version-mismatch;
     private property <bool> informational: notice == Notice.entries-skipped || notice == Notice.link-copied
         || notice == Notice.duplicate-profiles || notice == Notice.profiles-added || notice == Notice.driver-installed
         || notice == Notice.helper-installed || notice == Notice.helper-removed
+        || notice == Notice.theme-exported || notice == Notice.theme-imported
         || notice == Notice.transfer-exported;
     private property <bool> failed: phase == Phase.idle && connection-error;
     private property <color> danger: dark ? #ff9189 : #aa322a;
@@ -393,8 +403,11 @@ export component Desktop inherits Window {
     in property <bool> transfer-has-appearance;
     // Desktop: real profiles only (not Mock or Safe Dev). Android: the share sheet as well.
     in property <bool> transfer-available;
+    out property <bool> can-drop-file: !loading && !login-open && !consent-open
+        && helper-step == 0 && transfer-step == 0 && !transfer-busy;
     in property <bool> share-available;
     callback share-transfer(string, bool);
+    callback theme-file(bool);
     callback export-transfer(string, bool);
     callback import-transfer();
     callback open-transfer(string);
@@ -444,9 +457,11 @@ export component Desktop inherits Window {
     animate background { duration: 160ms * Metrics.motion-scale; }
     private property <string> notice-text: {
         if notice == Notice.invalid-subscription { return @tr("Check the link or subscription."); }
+        if notice == Notice.invalid-file { return @tr("Unsupported or damaged import file."); }
+        if notice == Notice.transfer-disabled { return @tr("Transfer is disabled in this mode."); }
         if notice == Notice.read-failed { return @tr("Cannot read file or clipboard."); }
         if notice == Notice.invalid-qr { return @tr("Choose a PNG or JPEG with one QR code."); }
-        if notice == Notice.entries-skipped { return @tr("Duplicate or invalid entries skipped."); }
+        if notice == Notice.entries-skipped { return @tr("Duplicate, invalid or unsupported entries skipped."); }
         if notice == Notice.engine-missing { return @tr("sing-box and Xray are missing from this build. Reinstall BYDLO from the release archive."); }
         if notice == Notice.safety-lock { return @tr("Disabled by development safety lock."); }
         if notice == Notice.connection-failed { return @tr("Connection failed. Check profile and local port."); }
@@ -487,10 +502,14 @@ export component Desktop inherits Window {
         if notice == Notice.zapret-failed { return @tr("Zapret did not start. Install the helper and turn off device mode."); }
         if notice == Notice.autostart-failed { return @tr("Could not change the login entry."); }
         if notice == Notice.language-switch-failed { return @tr("Could not switch language."); }
+        if notice == Notice.theme-exported { return @tr("Theme saved."); }
+        if notice == Notice.theme-imported { return @tr("Theme applied."); }
+        if notice == Notice.theme-invalid { return @tr("Invalid or unsupported theme file."); }
         if notice == Notice.transfer-exported { return @tr("Profiles exported."); }
         if notice == Notice.transfer-invalid { return @tr("This is not a BYDLO transfer file, or it is damaged."); }
         if notice == Notice.transfer-newer { return @tr("This file was made by a newer BYDLO. Update BYDLO first."); }
         if notice == Notice.transfer-write-failed { return @tr("Cannot write the file. Choose another folder."); }
+        if notice == Notice.unsupported-options { return @tr("This profile uses unsupported connection options."); }
         if notice == Notice.xray-plain-vless { return @tr("Xray does not connect to VLESS without TLS on a public server. Use sing-box or a profile with TLS or REALITY."); }
         if notice == Notice.version-mismatch { return @tr("The helper or a component does not match this BYDLO version. Reinstall BYDLO and the helper."); }
         return "";
@@ -963,6 +982,16 @@ export component Desktop inherits Window {
                         ink: root.ink; accent: root.accent-color; checked <=> root.tinted;
                     }
                     Rectangle { height: 1px; background: root.line; }
+                    if root.expanded : Action {
+                        label: @tr("Import theme"); ink: root.highlight;
+                        enabled: !root.loading && !root.transfer-busy;
+                        activate => { root.theme-file(false); }
+                    }
+                    if root.expanded : Action {
+                        label: @tr("Export theme"); ink: root.highlight;
+                        enabled: !root.loading && !root.transfer-busy;
+                        activate => { root.theme-file(true); }
+                    }
                     SectionLabel { text: @tr("Connection"); color: root.muted; }
                     if root.phase != Phase.idle : Text {
                         text: @tr("Disconnect to change these settings.");

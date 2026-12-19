@@ -594,7 +594,7 @@ mod tests {
         ));
         assert_eq!(fs::read(&os.path).unwrap(), b"bad");
         assert!(matches!(
-            restore_network(SafetyPolicy::default().with_saved_mock(true)),
+            restore_network(SafetyPolicy::from_sources(|_| None, ["--mock"])),
             Err(Error::Unavailable)
         ));
     }

@@ -106,6 +106,11 @@ struct Layout {
     cabinet: Option<&'static str>,
 }
 
+/// Serialize publication and removal without blocking profile or settings writes.
+pub(crate) fn component_lock(data: &Path) -> io::Result<File> {
+    Ok(crate::storage::exclusive_lock(data, "components.lock")?)
+}
+
 /// One verified archive of the embedded catalog.
 #[derive(Debug)]
 pub struct Package {
@@ -435,7 +440,7 @@ impl Package {
         if bytes.len() as u64 != self.size() || sha256_hex(bytes) != self.sha256() {
             return Err(Error::Integrity);
         }
-        let _lock = crate::storage::writer_lock(data)?;
+        let _lock = component_lock(data)?;
         let dest = self.directory(data)?;
         let parent = dest.parent().ok_or(Error::Unsupported)?;
         if !dest.try_exists()? {

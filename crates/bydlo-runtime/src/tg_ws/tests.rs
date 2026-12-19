@@ -166,7 +166,7 @@ fn policy_and_local_address_are_checked_without_binding() -> Result<()> {
     );
     assert!(matches!(
         local_address(
-            &policy.with_saved_mock(true),
+            &SafetyPolicy::from_sources(|_| None, ["--mock"]),
             &Config {
                 port: 5555,
                 ..Config::default()
@@ -542,8 +542,13 @@ async fn domain_refresh_goes_through_the_network_journal() -> Result<()> {
     use std::sync::Mutex;
     struct Fake(Vec<u8>);
     impl Transport for Fake {
-        fn get(&mut self, url: &url::Url) -> std::result::Result<Vec<u8>, RequestError> {
+        fn get(
+            &mut self,
+            url: &url::Url,
+            limit: usize,
+        ) -> std::result::Result<Vec<u8>, RequestError> {
             assert_eq!(url.as_str(), DOMAINS_URL);
+            assert_eq!(limit, 64 * 1024);
             Ok(self.0.clone())
         }
     }

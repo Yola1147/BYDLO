@@ -181,7 +181,10 @@ async fn safety_precedes_resolution_and_mock_needs_no_install() {
     let mut s = Supervisor::new(policy, Fake::default());
     assert!(matches!(s.start(&c).await, Err(Error::Safety(_))));
     assert_eq!(s.runner.starts, 0);
-    let mut mock = session(policy.with_saved_mock(true));
+    let mut mock = session(SafetyPolicy::from_sources(
+        |k| (k == crate::safety::SAFE_DEV_VAR).then(|| "1".into()),
+        ["--mock"],
+    ));
     mock.start(&c).await.unwrap();
     assert_eq!(*mock.state().borrow(), State::Running);
     mock.stop().await.unwrap();
@@ -275,7 +278,7 @@ async fn guardian_stops_the_engine_when_the_helper_connection_is_lost() {
     confirm.send(()).unwrap();
     let result = guardian::supervise(
         &mut runner,
-        local(&profile(), &tmp).prepare().unwrap(),
+        local(&profile(), &tmp).prepare().await.unwrap(),
         exit,
         Vec::new(),
         Some((&mut network, rx)),
@@ -293,7 +296,7 @@ async fn guardian_keeps_tray_session_and_rolls_back_on_owner_loss_or_each_crash(
     let mut network = Network::default();
     let mut runner = Fake::default();
     for attempt in 1..=4 {
-        let plan = local(&p, &tmp).prepare().unwrap();
+        let plan = local(&p, &tmp).prepare().await.unwrap();
         let (owner, exit) = oneshot::channel();
         let (confirm, rx) = oneshot::channel();
         confirm.send(()).unwrap();
@@ -330,7 +333,7 @@ async fn cancelled_owner_cannot_confirm_delayed_proxy_activation() {
             hang_start: pending,
             ..Default::default()
         };
-        let plan = local(&p, &tmp).prepare().unwrap();
+        let plan = local(&p, &tmp).prepare().await.unwrap();
         let (owner, exit) = oneshot::channel();
         let (confirm, rx) = oneshot::channel();
         let mut task = Box::pin(guardian::supervise(
@@ -365,13 +368,22 @@ async fn retry_budget_reaps_each_crash_and_stops_at_limit() {
         );
         let mut events = s.logs();
         let (_tx, rx) = oneshot::channel();
+        let (first_start, connected) = oneshot::channel();
         let result = timeout(
             Duration::from_secs(2),
-            run_connection(s, &local(&p, &tmp), retries, Duration::ZERO, rx),
+            run_tracked(
+                s,
+                &local(&p, &tmp),
+                retries,
+                Duration::ZERO,
+                rx,
+                Some(first_start),
+            ),
         )
         .await
         .unwrap();
         assert_eq!(result, Err(Error::Exited));
+        connected.await.unwrap();
         for _ in 0..=retries {
             assert_eq!(events.try_recv().unwrap(), Event::Started);
             assert_eq!(events.try_recv().unwrap(), Event::Error);
@@ -433,7 +445,7 @@ async fn partial_proxy_activation_is_reverted_before_returning() {
     confirm.send(()).unwrap();
     let result = guardian::supervise(
         &mut runner,
-        local(&p, &tmp).prepare().unwrap(),
+        local(&p, &tmp).prepare().await.unwrap(),
         exit,
         Vec::new(),
         Some((&mut network, rx)),

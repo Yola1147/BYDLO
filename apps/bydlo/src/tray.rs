@@ -1,6 +1,7 @@
 //! Native menu events are consumed on the Slint thread.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct MenuState {
+    pub tooltip: String,
     pub labels: [slint::SharedString; 3],
     pub enabled: bool,
 }
@@ -39,16 +40,16 @@ pub(super) fn create(mut state: MenuState) -> Option<impl FnMut(MenuState) -> Op
         menu.append(item).ok()?;
     }
     let image = Icon::from_rgba(rgba()?, 256, 256).ok()?;
-    let builder = TrayIconBuilder::new().with_tooltip("BYDLO");
+    let builder = TrayIconBuilder::new().with_tooltip(&state.tooltip);
     #[cfg(target_os = "macos")]
     let builder = builder.with_icon_templated(image);
     #[cfg(windows)]
     let builder = builder.with_icon(image);
     let icon = builder.with_menu(Box::new(menu)).build().ok()?;
     Some(move |next: MenuState| {
-        let _keep_alive = &icon;
         if state != next {
             state = next;
+            let _ = icon.set_tooltip(Some(&state.tooltip));
             for (item, label) in items.iter().zip(&state.labels) {
                 item.set_text(label);
             }
@@ -80,6 +81,12 @@ mod linux {
         }
         fn title(&self) -> String {
             "BYDLO".into()
+        }
+        fn tool_tip(&self) -> ksni::ToolTip {
+            ksni::ToolTip {
+                title: self.state.tooltip.clone(),
+                ..Default::default()
+            }
         }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             vec![ksni::Icon {
