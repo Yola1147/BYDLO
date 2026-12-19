@@ -48,10 +48,6 @@ OpenVPN), [Zapret](https://github.com/Flowseal/zapret-discord-youtube) и
 - 0.4.x получает только критические исправления до выхода 0.9.0.
 - Установщики, `.deb`, AppImage, пакеты Arch и flake для NixOS берите из [релизов](https://github.com/endercodezz/BYDLO/releases)
   или из ветки `legacy/0.4` (Nix: `nix run "github:endercodezz/BYDLO?ref=legacy/0.4"`).
-- На NixOS запустите 0.9 командой `nix run github:endercodezz/BYDLO`. Для установки подключите
-  `bydlo.nixosModules.default` и задайте `programs.bydlo.enable = true;`.
-  [Настройка модуля и владельца helper](docs/NIXOS.md).
-- Файлы `notice.json` и `themes/` остаются в `main`, потому что установленные 0.4 читают их оттуда.
 
 ## Установка
 
@@ -64,7 +60,7 @@ OpenVPN), [Zapret](https://github.com/Flowseal/zapret-discord-youtube) и
 | Fedora, openSUSE | `bydlo-<версия>-linux-x86_64.rpm` |
 | Arch Linux | `bydlo-<версия>-linux-x86_64.pkg.tar.zst` |
 | Другие Linux | `bydlo-<версия>-linux-x86_64.AppImage`, служба helper ставится из настроек |
-| NixOS | [flake](docs/NIXOS.md) |
+| NixOS | `nix run github:endercodezz/BYDLO` · [flake](docs/NIXOS.md) |
 | macOS, Apple Silicon | `bydlo-<версия>-macos-aarch64.pkg`, вместе со службой helper |
 
 В Linux службу helper для режима «Всё устройство» [включают одной командой](docs/DESKTOP.md#установка-helper-на-linux).
@@ -87,7 +83,7 @@ source scripts/env.sh   # PowerShell: . ./scripts/env.ps1
 - [Дорожная карта](docs/ROADMAP.md)
 - [Сборка](docs/BUILD.md) · [Тестирование](docs/TESTING.md) · [Совместимость](docs/COMPATIBILITY.md)
 - [Git и ревью](docs/GIT-WORKFLOW.md) · [Как помочь проекту](CONTRIBUTING.md)
-- [История версий 0.1–0.4](docs/RELEASE_NOTES.md)
+- [История выпусков](https://github.com/endercodezz/BYDLO/releases)
 - [Сторонние компоненты и лицензии](THIRD_PARTY_NOTICES.md)
 - [Правила для ИИ-агентов](AGENTS.md) (на английском)
 

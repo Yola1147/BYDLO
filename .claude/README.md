@@ -10,8 +10,6 @@
 | `skills/frontend-design/SKILL.md` | skill | Anthropic frontend-design 1.1.1. Design direction, typography, accessibility and visual critique. Apache-2.0 terms are included beside the skill. |
 
 Claude Code discovers project skills in `.claude/skills/`; they need no entry in the hook settings.
-Skills of the C# 0.4 code base (engine checklist, Avalonia UX, update-key rotation, dependency audit) live in the
-`legacy/0.4` branch.
 
 Hooks are Bash scripts. On Windows they need Git Bash (or another bash) on `PATH`.
 No hook builds the project: builds and tests run only in GitHub Actions (`AGENTS.md`, section 0).

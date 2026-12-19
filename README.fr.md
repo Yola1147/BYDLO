@@ -54,10 +54,6 @@ avec des profils fictifs.
 - Les programmes d’installation, paquets `.deb` et Arch, AppImage et flake NixOS sont disponibles sur la
   [page des versions](https://github.com/endercodezz/BYDLO/releases) ou dans la branche `legacy/0.4`
   (avec Nix, exécutez `nix run "github:endercodezz/BYDLO?ref=legacy/0.4"`).
-- Sous NixOS, lancez la version 0.9 avec `nix run github:endercodezz/BYDLO`. Pour l’installer, importez
-  `bydlo.nixosModules.default` et définissez `programs.bydlo.enable = true;`.
-  Consultez le [guide de configuration du module et du compte propriétaire du service auxiliaire](docs/NIXOS.md).
-- `notice.json` et `themes/` restent sur `main` car les installations de la version 0.4 les lisent sur cette branche.
 
 ## Installation
 
@@ -71,7 +67,7 @@ manuellement et des options d’installation ci-dessous. Remplacez `<верси�
 | Fedora, openSUSE | `bydlo-<версия>-linux-x86_64.rpm` |
 | Arch Linux | `bydlo-<версия>-linux-x86_64.pkg.tar.zst` |
 | Autres distributions Linux | `bydlo-<версия>-linux-x86_64.AppImage`, service auxiliaire à installer depuis les paramètres |
-| NixOS | [flake](docs/NIXOS.md) |
+| NixOS | `nix run github:endercodezz/BYDLO` · [flake](docs/NIXOS.md) |
 | macOS, Apple Silicon | `bydlo-<версия>-macos-aarch64.pkg`, service auxiliaire inclus |
 
 Sous Linux, [une commande suffit pour activer le service auxiliaire](docs/DESKTOP.md#установка-helper-на-linux)
@@ -97,7 +93,7 @@ Sauf indication contraire, ces documents sont en russe.
 - [Feuille de route](docs/ROADMAP.md)
 - [Compilation](docs/BUILD.md) · [Tests](docs/TESTING.md) · [Compatibilité](docs/COMPATIBILITY.md)
 - [Git et revue de code](docs/GIT-WORKFLOW.md) · [Guide de contribution](CONTRIBUTING.fr.md) (en français)
-- [Historique des versions 0.1 à 0.4](docs/RELEASE_NOTES.md)
+- [Historique des versions](https://github.com/endercodezz/BYDLO/releases)
 - [Composants tiers et licences](THIRD_PARTY_NOTICES.md)
 - [Consignes pour les agents d’IA](AGENTS.md) (en anglais)
 
