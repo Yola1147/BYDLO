@@ -25,6 +25,7 @@ impl Desktop {
                 .map(Accent)
                 .unwrap_or_default(),
             tinted: self.get_tinted(),
+            reduce_motion: self.get_reduce_motion(),
             tray: self.get_minimize(),
             retry: self.get_retry(),
             bypass: self.get_except_ru(),
@@ -81,6 +82,7 @@ impl Desktop {
                 _ => false,
             }
         });
+        self.set_reduce_motion(p.reduce_motion);
         self.set_tinted(p.tinted);
         self.set_minimize(p.tray);
         self.set_retry(p.retry);

@@ -43,6 +43,7 @@
 | Функция | Windows | Linux | macOS | Android |
 |---|---|---|---|---|
 | Трей | ✅ | ✅ нужен StatusNotifierItem ⁹ | ✅ | ❌ вместо него уведомление ✅ ¹³ и плитка 🔜 |
+| Уменьшить анимацию | ✅ | ✅ | ✅ | ✅ |
 | Автозапуск | ✅ HKCU Run | ✅ XDG autostart | ✅ LaunchAgent | 🔜 «Постоянная VPN» |
 | Ключ хранилища секретов | ✅ Credential Manager | ✅ Secret Service | ✅ Keychain | ✅ Android Keystore |
 | Все движки платформы в архиве релиза, проверка SHA-256 перед первым запуском ([ADR-0013](adr/0013-bundled-engines.md)) | ✅ | ✅ | ✅ sing-box и Xray | ✅ движки внутри APK |
