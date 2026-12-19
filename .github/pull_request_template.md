@@ -1,5 +1,8 @@
 Closes #
 
+<!-- English is welcome. Add the issue number above. Summarize the change, checks and anything untested.
+Confirm scope, privacy, dependencies and network safety. Check only the items you verified. -->
+
 ## Что сделано
 
 <!-- Коротко: что изменилось и зачем. -->

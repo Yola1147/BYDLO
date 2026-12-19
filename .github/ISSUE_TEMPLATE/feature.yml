@@ -2,6 +2,11 @@ name: Предложение
 description: Новая возможность или улучшение
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **English welcome.** Describe the problem and your proposed solution in the first two fields.
+        You can also add acceptance criteria, alternatives and links.
   - type: textarea
     id: problem
     attributes:
