@@ -138,7 +138,7 @@ func start(engine int, config string, tunFd int, log logSink) (instance io.Close
 	err = guard(func() (err error) {
 		switch engine {
 		case engineSingBox:
-			instance, err = startSingBox(config, tunFd)
+			instance, err = startSingBox(config, tunFd, log)
 		case engineXray:
 			instance, err = startXray(config, tunFd)
 		case engineAmneziaWG:

@@ -13,7 +13,7 @@ use crate::{
 use bydlo_core::{
     engine::Engine,
     generate::{self, Mode, Routing},
-    profile::{ImportedProfile, Secret},
+    profile::{ImportedProfile, Protocol, Secret},
 };
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -102,6 +102,9 @@ impl<N: Native> Tunnel<N> {
         self.policy.ensure_allowed(GuardedAction::StartEngine)?;
         self.policy
             .ensure_allowed(GuardedAction::PrivilegedOperation)?;
+        if profile.profile.protocol == Protocol::OpenVpn {
+            return Ok(generate::android_openvpn(profile, routing)?);
+        }
         let input = generate::generate(Engine::SingBox, profile, Mode::Tun, routing)?;
         Ok(generate::android_tun(input.expose())?)
     }
@@ -302,6 +305,20 @@ mod tests {
             assert!(!tunnel.run(7));
         }
         assert_eq!(LIBRARY.with(|l| l.starts.load(SeqCst)), 0);
+    }
+
+    #[test]
+    fn openvpn_runs_in_sing_box() {
+        let text = "client\ndev tun\nremote vpn.example.org 1194\n\
+                    <ca>\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n</ca>\n\
+                    <auth-user-pass>\nuser\nfake-secret\n</auth-user-pass>\n";
+        let config = bydlo_core::openvpn::parse(text).unwrap();
+        let profile = config.into_profile(None).unwrap();
+        let tunnel = tunnel("");
+        tunnel.prepare(&profile, Routing::All).unwrap();
+        assert!(tunnel.run(7));
+        assert!(matches!(tunnel.status(), Status::Connected { .. }));
+        tunnel.end(None);
     }
 
     #[test]

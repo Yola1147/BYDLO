@@ -52,7 +52,8 @@ MSI OpenVPN Inc. без запуска установщика. Предложе�
 ### Движки на Android
 
 APK содержит `libbydlo-engines.so` ([ADR-0016](docs/adr/0016-android-go-engines.md)): sing-box, Xray-core и amneziawg-go
-тех же версий и с теми же лицензиями, собранные в одну библиотеку. Все Go-зависимости перечислены
+тех же версий и с теми же лицензиями, собранные в одну библиотеку. OpenVPN работает через
+[sing-openvpn](https://github.com/SagerNet/sing-openvpn) (GPL-3.0-or-later) из состава sing-box. Все Go-зависимости перечислены
 в [go.mod](components/android-engines/go.mod). Порядок запуска AmneziaWG повторяет `libwg-go` из
 [wireguard-android](https://github.com/WireGuard/wireguard-android) и
 [amneziawg-android](https://github.com/amnezia-vpn/amneziawg-android) (Apache-2.0, © 2017–2022 Jason A. Donenfeld,
