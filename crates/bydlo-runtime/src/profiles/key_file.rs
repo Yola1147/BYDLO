@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 
 const NAME: &str = "vault-key.bin";
 
-pub(super) enum Backend<K> {
+pub(crate) enum Backend<K> {
     System(K),
     File(OwnerKeyFile),
 }
@@ -31,7 +31,7 @@ impl<K: KeyStore> KeyStore for Backend<K> {
     }
 }
 
-pub(super) fn select<K>(store: &Store, keys: K, use_file: bool) -> Backend<K> {
+pub(crate) fn select<K>(store: &Store, keys: K, use_file: bool) -> Backend<K> {
     if use_file {
         Backend::File(OwnerKeyFile(store.directory().join(NAME)))
     } else {

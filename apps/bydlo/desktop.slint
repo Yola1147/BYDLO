@@ -19,6 +19,13 @@ export enum Notice {
     component-integrity,
     preferences-save-failed,
     telegram-unavailable,
+    telegram-invalid,
+    telegram-occupied,
+    telegram-storage,
+    telegram-stopped,
+    telegram-changed,
+    telegram-saved,
+
     report-copied,
     report-copy-failed,
     link-copied,
@@ -370,6 +377,11 @@ export component Desktop inherits Window {
     in property <Phase> phase;
     in property <bool> loading;
     in property <bool> tool-busy;
+    in property <string> tg-port;
+    in-out property <string> tg-draft;
+    in property <bool> tg-client-failed;
+    private property <bool> tg-expanded;
+    private property <bool> tg-confirm;
     in property <string> elapsed;
     in property <string> received;
     in property <string> sent;
@@ -382,7 +394,7 @@ export component Desktop inherits Window {
         || notice == Notice.xray-plain-vless
         || notice == Notice.version-mismatch;
     private property <bool> informational: notice == Notice.import-report || notice == Notice.entries-skipped
-        || notice == Notice.report-copied || notice == Notice.link-copied
+        || notice == Notice.report-copied || notice == Notice.link-copied || notice == Notice.telegram-saved || notice == Notice.telegram-changed
         || notice == Notice.duplicate-profiles || notice == Notice.profiles-added || notice == Notice.driver-installed
         || notice == Notice.helper-installed || notice == Notice.helper-removed
         || notice == Notice.key-file-enabled
@@ -450,6 +462,11 @@ export component Desktop inherits Window {
     callback login-cancel();
     callback install-driver();
     callback telegram();
+    callback telegram-settings(bool, string);
+    public function decide-telegram-key(confirmed: bool) {
+        root.tg-confirm = false;
+        if confirmed { root.telegram-settings(true, ""); }
+    }
     callback zapret();
     callback copy-link();
     callback import-source(int);
@@ -491,6 +508,12 @@ export component Desktop inherits Window {
         if notice == Notice.connection-failed { return @tr("Connection failed. Check profile and local port."); }
         if notice == Notice.component-integrity { return @tr("A bundled component does not match its checksum. Reinstall BYDLO from the release archive."); }
         if notice == Notice.preferences-save-failed { return @tr("Could not save preferences."); }
+        if notice == Notice.telegram-invalid { return @tr("Enter a port from 1024 to 65535."); }
+        if notice == Notice.telegram-occupied { return @tr("Port {} is in use. Free it or choose another port.", tg-port); }
+        if notice == Notice.telegram-storage { return @tr("Cannot read or save Telegram settings. Check the secret store and try again."); }
+        if notice == Notice.telegram-stopped { return @tr("Telegram proxy stopped unexpectedly. Check the local port and try again."); }
+        if notice == Notice.telegram-changed { return @tr("Key changed. Start the proxy and copy the new link."); }
+        if notice == Notice.telegram-saved { return @tr("Port saved. Update the proxy in Telegram."); }
         if notice == Notice.telegram-unavailable { return @tr("Telegram proxy unavailable."); }
         if notice == Notice.report-copied { return @tr("Report copied."); }
         if notice == Notice.report-copy-failed { return @tr("Could not copy the report."); }
@@ -832,9 +855,60 @@ export component Desktop inherits Window {
                             }
                         }
                         Action {
-                            width: 116px; enabled: !root.tool-busy && !root.android; ink: root.tg ? root.ink : root.highlight; outlined: true;
+                            width: 116px; enabled: !root.tool-busy && !root.android
+                                && (root.tg || !root.tg-expanded || (!root.tg-confirm && root.tg-draft == root.tg-port)); ink: root.tg ? root.ink : root.highlight; outlined: true;
                             label: root.tool-busy ? @tr("Please wait") : root.tg ? @tr("Stop") : @tr("Start");
                             activate => { root.telegram(); }
+                        }
+                    }
+                    if root.tg-client-failed : Text {
+                        text: @tr("A client connection failed. The proxy is still running.");
+                        color: root.muted; wrap: word-wrap;
+                    }
+                    if !root.android && !root.mock && !root.safe : Action {
+                        label: root.tg-expanded ? @tr("Hide advanced") : @tr("Advanced");
+                        ink: root.muted; enabled: !root.tool-busy;
+                        activate => {
+                            root.tg-expanded = !root.tg-expanded;
+                            root.tg-confirm = false;
+                            root.tg-draft = root.tg-port;
+                        }
+                    }
+                    if root.tg-expanded && root.tg : Text {
+                        text: @tr("Stop the proxy to change the port or key.");
+                        color: root.muted; wrap: word-wrap;
+                    }
+                    if root.tg-expanded && !root.tg : VerticalLayout {
+                        spacing: 8px;
+                        if !root.tg-confirm : HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: @tr("Local port"); color: root.ink; vertical-alignment: center; }
+                            LineEdit { width: 96px; text <=> root.tg-draft; enabled: !root.tool-busy; }
+                            Action {
+                                label: @tr("Save"); ink: root.highlight;
+                                enabled: !root.tool-busy && root.tg-draft != root.tg-port;
+                                activate => { root.telegram-settings(false, root.tg-draft); }
+                            }
+                        }
+                        if !root.tg-confirm : Action {
+                            label: @tr("Regenerate key"); ink: root.highlight;
+                            enabled: !root.tool-busy && root.tg-draft == root.tg-port;
+                            activate => { root.tg-confirm = true; }
+                        }
+                        if root.tg-confirm : Text {
+                            text: @tr("The old link will stop working. Replace it in Telegram after changing the key.");
+                            color: root.ink; wrap: word-wrap;
+                        }
+                        if root.tg-confirm : HorizontalLayout {
+                            spacing: 8px;
+                            Action {
+                                label: @tr("Cancel"); ink: root.ink;
+                                activate => { root.decide-telegram-key(false); }
+                            }
+                            Action {
+                                label: @tr("Confirm"); ink: root.danger;
+                                activate => { root.decide-telegram-key(true); }
+                            }
                         }
                     }
                     if root.tg && !root.tool-busy && !root.mock : Action {

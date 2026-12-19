@@ -199,6 +199,23 @@ impl Record {
 #[serde(deny_unknown_fields)]
 struct Profiles {
     profiles_v1: BTreeMap<String, Record>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_telegram_key"
+    )]
+    telegram: Option<[u8; 16]>,
+}
+
+fn read_telegram_key<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<[u8; 16]>, D::Error> {
+    // Only an absent field means first use. Reject null and malformed keys.
+    <[u8; 16]>::deserialize(d).map(Some)
+}
+
+impl Drop for Profiles {
+    fn drop(&mut self) {
+        self.telegram.zeroize();
+    }
 }
 impl<K: KeyStore> Vault<K> {
     fn profiles(&self) -> Result<Profiles, VaultError> {
@@ -211,6 +228,30 @@ impl<K: KeyStore> Vault<K> {
         } else {
             Ok(Profiles::default())
         }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn telegram_locked(
+        &self,
+        rotate: bool,
+        has_profiles: bool,
+    ) -> Result<Secret<Zeroizing<[u8; 16]>>, VaultError> {
+        let mut records = if has_profiles {
+            self.profiles()?
+        } else {
+            match self.path.symlink_metadata() {
+                Ok(_) => self.profiles()?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Profiles::default(),
+                Err(_) => return Err(VaultError::Io),
+            }
+        };
+        if !rotate && let Some(key) = &records.telegram {
+            return Ok(Secret::new(Zeroizing::new(*key)));
+        }
+        let key = crate::tg_ws::TgWsProxy::generate_secret().map_err(|_| VaultError::Random)?;
+        records.telegram = Some(**key.expose());
+        self.save_records(&records)?;
+        Ok(key)
     }
 
     pub(crate) fn unlock_all(

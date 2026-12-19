@@ -1010,3 +1010,51 @@ msgstr "BYDLO скопирует helper и движки из этого AppImage
 msgctxt "Desktop"
 msgid "Remove"
 msgstr "Удалить"
+
+msgctxt "Desktop"
+msgid "Enter a port from 1024 to 65535."
+msgstr "Введите порт от 1024 до 65535."
+
+msgctxt "Desktop"
+msgid "Port {} is in use. Free it or choose another port."
+msgstr "Порт {} занят. Освободите его или выберите другой порт."
+
+msgctxt "Desktop"
+msgid "Cannot read or save Telegram settings. Check the secret store and try again."
+msgstr "Не удалось прочитать или сохранить настройки Telegram. Проверьте хранилище секретов и повторите попытку."
+
+msgctxt "Desktop"
+msgid "Telegram proxy stopped unexpectedly. Check the local port and try again."
+msgstr "Прокси Telegram неожиданно остановился. Проверьте локальный порт и повторите запуск."
+
+msgctxt "Desktop"
+msgid "Key changed. Start the proxy and copy the new link."
+msgstr "Ключ изменён. Запустите прокси и скопируйте новую ссылку."
+
+msgctxt "Desktop"
+msgid "Port saved. Update the proxy in Telegram."
+msgstr "Порт сохранён. Обновите прокси в Telegram."
+
+msgctxt "Desktop"
+msgid "A client connection failed. The proxy is still running."
+msgstr "Ошибка подключения клиента. Прокси продолжает работать."
+
+msgctxt "Desktop"
+msgid "Stop the proxy to change the port or key."
+msgstr "Остановите прокси, чтобы изменить порт или ключ."
+
+msgctxt "Desktop"
+msgid "Local port"
+msgstr "Локальный порт"
+
+msgctxt "Desktop"
+msgid "Regenerate key"
+msgstr "Сменить ключ"
+
+msgctxt "Desktop"
+msgid "The old link will stop working. Replace it in Telegram after changing the key."
+msgstr "Старая ссылка перестанет работать. После смены ключа замените ссылку в Telegram."
+
+msgctxt "Desktop"
+msgid "Confirm"
+msgstr "Подтвердить"

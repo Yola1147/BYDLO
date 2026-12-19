@@ -85,6 +85,8 @@ pub struct Settings {
     /// "Whole device" (TUN through the helper) for sing-box and Xray profiles (#702).
     #[serde(default)]
     pub device_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telegram_port: Option<u16>,
 }
 
 impl Settings {
@@ -357,6 +359,8 @@ impl Store {
             return Err(StoreError::Damaged);
         };
         settings.auto_update_subscriptions = state.settings.auto_update_subscriptions;
+        // The proxy port is committed separately by the Apply action.
+        settings.telegram_port = state.settings.telegram_port;
         settings.linux_key_file = state.settings.linux_key_file;
         if state.settings.language.is_none() && settings.language == Some(Language::Ru) {
             settings.language = None;
