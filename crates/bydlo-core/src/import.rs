@@ -23,6 +23,8 @@ pub enum ImportError {
     Base64,
     #[error("invalid UTF-8")]
     Encoding,
+    #[error("unsupported link options")]
+    UnsupportedOptions,
     #[error("invalid link")]
     Link,
     #[error("invalid host or port")]
@@ -341,6 +343,10 @@ pub fn parse_subscription(input: &str) -> Result<Subscription> {
             continue;
         }
         match parse_link(line) {
+            Ok(profile) if !crate::generate::supports_link(&profile) => skipped.push(SkippedLine {
+                number: i + 1,
+                error: E::UnsupportedOptions,
+            }),
             Ok(profile) => profiles.push(profile),
             Err(error) => skipped.push(SkippedLine {
                 number: i + 1,

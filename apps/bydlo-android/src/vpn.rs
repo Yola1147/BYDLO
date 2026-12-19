@@ -88,6 +88,9 @@ fn notice(error: Error) -> Notice {
     match error {
         Error::Permission => Notice::VpnPermission,
         Error::Engine(engines::Error::Safety(_)) => Notice::SafetyLock,
+        Error::Engine(engines::Error::Config(bydlo_runtime::import::ConfigError::Option)) => {
+            Notice::UnsupportedOptions
+        }
         Error::Engine(engines::Error::Config(_)) => Notice::ProtocolUnsupported,
         Error::Engine(_) | Error::Interface => Notice::ConnectionFailed,
     }

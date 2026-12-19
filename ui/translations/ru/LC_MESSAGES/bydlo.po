@@ -57,8 +57,12 @@ msgid "Choose a PNG or JPEG with one QR code."
 msgstr "Выберите PNG или JPEG с одним QR-кодом."
 
 msgctxt "Desktop"
-msgid "Duplicate or invalid entries skipped."
-msgstr "Дубликаты или неверные строки пропущены."
+msgid "This profile uses unsupported connection options."
+msgstr "Профиль содержит неподдерживаемые параметры подключения."
+
+msgctxt "Desktop"
+msgid "Duplicate, invalid or unsupported entries skipped."
+msgstr "Пропущены дубликаты, неверные или неподдерживаемые записи."
 
 msgctxt "Desktop"
 msgid "Disabled by development safety lock."

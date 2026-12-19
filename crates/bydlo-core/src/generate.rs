@@ -225,6 +225,16 @@ fn credentials(engine: Engine, input: &ImportedProfile) -> Result<(Kind, Value)>
     })
 }
 
+/// Use the same checks as generation without serializing an entire configuration.
+pub(crate) fn supports_link(input: &ImportedProfile) -> bool {
+    [Engine::SingBox, Engine::Xray].into_iter().any(|engine| {
+        let Ok((kind, mut auth)) = credentials(engine, input) else {
+            return false;
+        };
+        stream_settings(engine, input, kind, &mut auth).is_ok()
+    })
+}
+
 struct Stream<'a> {
     security: &'a str,
     tls: Value,
@@ -267,6 +277,12 @@ fn stream_settings<'a>(
     let mut options = TlsOptions::default();
     for (key, value) in input.options.expose() {
         match key.as_str() {
+            "allowInsecure" | "insecure" if value == "0" => (),
+            "headerType" if !ws && !quic && value == "none" => (),
+            "spx" if reality && value == "/" => (),
+            "pbk" if !reality && value.is_empty() => (),
+            "fp" | "alpn" if value.is_empty() => (),
+            "path" if !ws && value.is_empty() => (),
             "encryption" if kind == Kind::Vless && value == "none" => (),
             "flow" if kind == Kind::Vless => auth["flow"] = json!(value),
             "path" | "host" if ws && value.chars().any(char::is_control) => {
