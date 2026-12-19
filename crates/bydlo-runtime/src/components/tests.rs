@@ -18,7 +18,7 @@ fn fixture(bytes: &[u8]) -> Package {
     c
 }
 #[test]
-fn offline_install_update_and_remove_are_scoped() {
+fn offline_install_update_and_pruning_are_scoped() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");
     let bundle = tmp.path().join("bundle");
@@ -55,7 +55,16 @@ fn offline_install_update_and_remove_are_scoped() {
         Err(Error::Integrity)
     ));
     assert_eq!(fs::read(binary.path()).unwrap(), b"old");
+    let root = data.join("components").join(component.id.as_str());
+    let other = data.join("components").join("another").join("c".repeat(64));
+    let foreign = root.join("g".repeat(64));
+    let regular = root.join("a".repeat(64));
+    fs::create_dir_all(&other).unwrap();
+    fs::create_dir(&foreign).unwrap();
+    fs::write(&regular, b"keep").unwrap();
     let installed = update.install(&data, &new).unwrap();
+    assert!(!binary.path().exists());
+    assert!(other.is_dir() && foreign.is_dir() && regular.is_file());
     assert_eq!(fs::read(installed.path()).unwrap(), b"new");
     let own = tmp.path().join("own.exe");
     fs::write(&own, b"custom").unwrap();
@@ -63,8 +72,47 @@ fn offline_install_update_and_remove_are_scoped() {
         component.resolve(&data, Some(&own)),
         Ok(Binary::Custom(_))
     ));
-    component.remove(&data).unwrap();
-    assert!(!binary.path().exists() && !installed.path().exists() && own.exists());
+    assert!(installed.path().exists() && own.exists());
+}
+
+#[test]
+fn busy_release_is_retried_and_does_not_block_other_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = zip(&[("xray.exe", "current")]);
+    let package = fixture(&bytes);
+    let binary = package.install(dir.path(), &bytes).unwrap();
+    let current = package.directory(dir.path()).unwrap();
+    let root = current.parent().unwrap();
+    let busy = root.join("b".repeat(64));
+    let stale = root.join("c".repeat(64));
+    fs::create_dir(&busy).unwrap();
+    fs::create_dir(&stale).unwrap();
+    package.prune_releases(root, |path| {
+        if path == busy {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        fs::remove_dir_all(path)
+    });
+    assert!(binary.path().exists() && busy.exists() && !stale.exists());
+    assert_eq!(package.install(dir.path(), &bytes).unwrap(), binary);
+    assert!(!busy.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn cleanup_ignores_digest_named_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = zip(&[("xray.exe", "current")]);
+    let package = fixture(&bytes);
+    let current = package.directory(dir.path()).unwrap();
+    let root = current.parent().unwrap();
+    fs::create_dir_all(root).unwrap();
+    let target = dir.path().join("outside");
+    fs::create_dir(&target).unwrap();
+    let link = root.join("D".repeat(64));
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    package.install(dir.path(), &bytes).unwrap();
+    assert!(link.is_symlink() && target.is_dir());
 }
 #[test]
 fn invalid_or_missing_executable_never_publishes() {

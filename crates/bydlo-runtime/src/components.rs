@@ -437,39 +437,36 @@ impl Package {
         }
         let _lock = crate::storage::writer_lock(data)?;
         let dest = self.directory(data)?;
-        if dest.exists() {
-            return self.resolve(data, None);
-        }
         let parent = dest.parent().ok_or(Error::Unsupported)?;
-        fs::create_dir_all(parent)?;
-        let stage = tempfile::tempdir_in(parent)?;
-        self.extract(stage.path(), bytes)?;
-        // A digest change publishes a new directory without touching a running version.
-        fs::rename(stage.path(), &dest)?;
-        self.resolve(data, None)
-    }
-    /// Remove only BYDLO-managed releases of this engine. Custom paths are never used.
-    pub fn remove(&self, data: &Path) -> Result<(), Error> {
-        let _lock = crate::storage::writer_lock(data)?;
-        let root = data.join("components").join(self.id.as_str());
-        reject_link(&data.join("components"))?;
-        reject_link(&root)?;
-        if !root.try_exists()? {
-            return Ok(());
+        if !dest.try_exists()? {
+            fs::create_dir_all(parent)?;
+            let stage = tempfile::tempdir_in(parent)?;
+            self.extract(stage.path(), bytes)?;
+            fs::rename(stage.path(), &dest)?;
         }
-        for entry in fs::read_dir(root)? {
-            let entry = entry?;
+        let binary = self.resolve(data, None)?;
+        self.prune_releases(parent, |path| fs::remove_dir_all(path));
+        Ok(binary)
+    }
+
+    /// The caller holds the installation lock and has validated the current executable.
+    /// A busy directory can be retried on the next install, including the same digest.
+    fn prune_releases(&self, root: &Path, mut remove: impl FnMut(&Path) -> io::Result<()>) {
+        let Ok(entries) = fs::read_dir(root) else {
+            return;
+        };
+        for entry in entries.flatten() {
             let name = entry.file_name();
-            let name = name.to_string_lossy();
+            let Some(name) = name.to_str() else { continue };
             if name.len() == 64
                 && name.bytes().all(|c| c.is_ascii_hexdigit())
-                && entry.file_type()?.is_dir()
+                && !name.eq_ignore_ascii_case(self.sha256())
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && reject_link(&entry.path()).is_ok()
             {
-                reject_link(&entry.path())?;
-                fs::remove_dir_all(entry.path())?;
+                let _ = remove(&entry.path());
             }
         }
-        Ok(())
     }
     fn extract(&self, dir: &Path, bytes: &[u8]) -> Result<(), Error> {
         let layout = self.layout()?;
