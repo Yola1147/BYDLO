@@ -12,6 +12,7 @@ export enum Notice {
     read-failed,
     invalid-qr,
     entries-skipped,
+    import-report,
     engine-missing,
     safety-lock,
     connection-failed,
@@ -351,6 +352,10 @@ export component Desktop inherits Window {
         interval: 16ms;
         triggered => { root.switching = false; }
     }
+    in property <int> import-invalid;
+    in property <int> import-duplicates;
+    in property <int> import-options;
+    in property <bool> import-sections;
     in-out property <int> selected;
     in-out property <int> page;
     in-out property <bool> zap;
@@ -372,7 +377,7 @@ export component Desktop inherits Window {
         || notice == Notice.unsupported-options
         || notice == Notice.xray-plain-vless
         || notice == Notice.version-mismatch;
-    private property <bool> informational: notice == Notice.entries-skipped || notice == Notice.link-copied
+    private property <bool> informational: notice == Notice.import-report || notice == Notice.entries-skipped || notice == Notice.link-copied
         || notice == Notice.duplicate-profiles || notice == Notice.profiles-added || notice == Notice.driver-installed
         || notice == Notice.helper-installed || notice == Notice.helper-removed
         || notice == Notice.theme-exported || notice == Notice.theme-imported
@@ -465,6 +470,11 @@ export component Desktop inherits Window {
         if notice == Notice.transfer-disabled { return @tr("Transfer is disabled in this mode."); }
         if notice == Notice.read-failed { return @tr("Cannot read file or clipboard."); }
         if notice == Notice.invalid-qr { return @tr("Choose a PNG or JPEG with one QR code."); }
+        if notice == Notice.import-report {
+            return @tr("Invalid or unsupported entries skipped: {}. Duplicates skipped: {}.", import-invalid, import-duplicates)
+                + (import-options > 0 ? " " + @tr("Profiles with ignored options: {}.", import-options) : "")
+                + (import-sections ? " " + @tr("Only the proxies section was imported.") : "");
+        }
         if notice == Notice.entries-skipped { return @tr("Duplicate, invalid or unsupported entries skipped."); }
         if notice == Notice.engine-missing { return @tr("sing-box and Xray are missing from this build. Reinstall BYDLO from the release archive."); }
         if notice == Notice.safety-lock { return @tr("Disabled by development safety lock."); }

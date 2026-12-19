@@ -118,6 +118,7 @@ impl Desktop {
         self.set_loading(false);
         let notice = match result {
             Ok(update) => {
+                self.show_import_report(&update.report);
                 self.show_profiles(&update.profiles, update.index);
                 vpn.profiles = update.profiles;
                 update.notice
@@ -228,6 +229,7 @@ impl Import {
 }
 
 pub(super) struct ProfileUpdate {
+    report: import::ImportReport,
     profiles: Profiles,
     index: usize,
     notice: Notice,
@@ -242,14 +244,15 @@ impl ProfileUpdate {
     ) -> Result<Self, Notice> {
         let data = source.parse()?;
         let added = import::add(profiles, store, data, active).map_err(profile_error)?;
-        let notice = if added.skipped {
-            Notice::EntriesSkipped
+        let notice = if added.report != import::ImportReport::default() {
+            Notice::ImportReport
         } else if active.is_some() {
             Notice::ProfilesAdded
         } else {
             Notice::None
         };
         Ok(Self {
+            report: added.report,
             profiles: added.profiles,
             index: added.index,
             notice,
@@ -289,6 +292,7 @@ pub(super) fn update_profiles(
             Profiles::load(&store)
                 .map(|profiles| {
                     Ok(ProfileUpdate {
+                        report: Default::default(),
                         profiles,
                         index: 0,
                         notice: Notice::None,
@@ -362,6 +366,38 @@ mod tests {
             .parse(),
             Err(Notice::InvalidQr)
         ));
+    }
+
+    #[test]
+    fn clash_and_wireguard_use_the_same_file_and_clipboard_pipeline() {
+        let dir = std::env::temp_dir().join(format!("bydlo-formats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let yaml = r#"proxies:
+  - {type: trojan, name: Work, server: example.org, port: 443, password: fake, udp: true}
+  - {type: unknown, password: private}
+rules: []
+"#;
+        let key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let link =
+            format!("wireguard://{key}@example.org:51820?address=10.0.0.2%2F32&publickey={key}");
+        for (name, text) in [("list.yaml", yaml), ("tunnel.txt", link.as_str())] {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            for source in [Import::Clipboard(text.into()), Import::File(path, false)] {
+                let update =
+                    ProfileUpdate::prepare(Profiles::default(), None, source, None).unwrap();
+                assert_eq!(update.profiles.labels().len(), 1);
+                if name == "list.yaml" {
+                    assert_eq!(update.notice, Notice::ImportReport);
+                    assert_eq!(update.report.invalid, 1);
+                    assert_eq!(update.report.ignored_options, 1);
+                    assert!(update.report.extra_sections);
+                } else {
+                    assert_eq!(update.profiles.labels().next().unwrap().1, "AmneziaWG");
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

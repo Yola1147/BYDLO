@@ -127,8 +127,9 @@ impl Importer {
                     Ok(added) => {
                         ui.show_profiles(&added.profiles, added.index);
                         *saved.borrow_mut() = added.profiles;
-                        if added.skipped {
-                            ui.set_notice(Notice::EntriesSkipped);
+                        if added.report != import::ImportReport::default() {
+                            ui.show_import_report(&added.report);
+                            ui.set_notice(Notice::ImportReport);
                         } else if active.is_some() {
                             ui.set_notice(Notice::ProfilesAdded);
                         }

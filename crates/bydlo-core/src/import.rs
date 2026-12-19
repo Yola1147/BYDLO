@@ -324,6 +324,8 @@ pub struct SkippedLine {
 pub struct Subscription {
     pub profiles: Vec<ImportedProfile>,
     pub skipped: Vec<SkippedLine>,
+    /// Clash warnings refer to proxy positions rather than physical lines.
+    pub clash_warnings: Vec<crate::config_import::Warning>,
 }
 
 /// Import plain or base64 text. If every link fails, report the first failure.
@@ -361,7 +363,11 @@ pub fn parse_subscription(input: &str) -> Result<Subscription> {
             source: Box::new(first.error),
         });
     }
-    Ok(Subscription { profiles, skipped })
+    Ok(Subscription {
+        profiles,
+        skipped,
+        clash_warnings: Vec::new(),
+    })
 }
 
 /// Bound both the compressed input and the decoded raster before QR detection.

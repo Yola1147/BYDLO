@@ -61,6 +61,18 @@ msgid "Choose a PNG or JPEG with one QR code."
 msgstr "Выберите PNG или JPEG с одним QR-кодом."
 
 msgctxt "Desktop"
+msgid "Invalid or unsupported entries skipped: {}. Duplicates skipped: {}."
+msgstr "Пропущено неверных или неподдерживаемых записей: {}. Дубликатов: {}."
+
+msgctxt "Desktop"
+msgid "Profiles with ignored options: {}."
+msgstr "Профилей с пропущенными параметрами: {}."
+
+msgctxt "Desktop"
+msgid "Only the proxies section was imported."
+msgstr "Импортирован только раздел proxies."
+
+msgctxt "Desktop"
 msgid "This profile uses unsupported connection options."
 msgstr "Профиль содержит неподдерживаемые параметры подключения."
 
