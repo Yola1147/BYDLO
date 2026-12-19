@@ -16,6 +16,8 @@ export enum Notice {
     component-integrity,
     preferences-save-failed,
     telegram-unavailable,
+    report-copied,
+    report-copy-failed,
     link-copied,
     proxy-recovery-required,
     proxy-unsupported,
@@ -362,7 +364,7 @@ export component Desktop inherits Window {
         || notice == Notice.awg-missing || notice == Notice.openvpn-missing || notice == Notice.driver-required
         || notice == Notice.xray-plain-vless
         || notice == Notice.version-mismatch;
-    private property <bool> informational: notice == Notice.entries-skipped || notice == Notice.link-copied
+    private property <bool> informational: notice == Notice.entries-skipped || notice == Notice.report-copied || notice == Notice.link-copied
         || notice == Notice.duplicate-profiles || notice == Notice.profiles-added || notice == Notice.driver-installed
         || notice == Notice.helper-installed || notice == Notice.helper-removed
         || notice == Notice.transfer-exported;
@@ -374,6 +376,9 @@ export component Desktop inherits Window {
     in property <bool> autostart;
     in property <bool> autostart-available;
     callback set-login(bool);
+    in-out property <string> diagnostic-text;
+    callback preview-report();
+    callback copy-report();
     in property <string> journal;
     out property <string> log-subscription: @tr("Subscription");
     out property <string> log-update-check: @tr("Update check");
@@ -453,6 +458,8 @@ export component Desktop inherits Window {
         if notice == Notice.component-integrity { return @tr("A bundled component does not match its checksum. Reinstall BYDLO from the release archive."); }
         if notice == Notice.preferences-save-failed { return @tr("Could not save preferences."); }
         if notice == Notice.telegram-unavailable { return @tr("Telegram proxy unavailable."); }
+        if notice == Notice.report-copied { return @tr("Report copied."); }
+        if notice == Notice.report-copy-failed { return @tr("Could not copy the report."); }
         if notice == Notice.link-copied { return @tr("Link copied."); }
         if notice == Notice.proxy-recovery-required { return @tr("Network recovery required. Open Settings → Restore network."); }
         if notice == Notice.proxy-unsupported { return @tr("macOS uses PAC, automatic proxy discovery or proxy authentication. Turn off the system proxy in BYDLO to keep these settings."); }
@@ -1041,6 +1048,20 @@ export component Desktop inherits Window {
                         }
                     }
                     if !root.android : Rectangle { height: 1px; background: root.line; }
+                    if !root.android : Action {
+                        label: root.diagnostic-text == "" ? @tr("Diagnostic report") : @tr("Hide report");
+                        ink: root.highlight;
+                        activate => {
+                            if root.diagnostic-text == "" { root.preview-report(); }
+                            else { root.diagnostic-text = ""; }
+                        }
+                    }
+                    if !root.android && root.diagnostic-text != "" : VerticalLayout {
+                        spacing: 6px;
+                        Text { text: @tr("Review this snapshot before copying. Nothing is sent."); color: root.muted; wrap: word-wrap; font-size: 13px; }
+                        Text { text: root.diagnostic-text; color: root.ink; wrap: word-wrap; font-size: 13px; }
+                        Action { label: @tr("Copy report"); ink: root.highlight; activate => { root.copy-report(); } }
+                    }
                     if !root.android : SectionLabel { text: @tr("Network recovery"); color: root.muted; }
                     if !root.android : Text {
                         text: @tr("Undo proxy, DNS, route and TUN changes left by an interrupted BYDLO session. Changes made later by you or other VPN clients are kept.");

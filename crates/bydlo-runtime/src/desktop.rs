@@ -104,6 +104,7 @@ impl Profiles {
         let (stop, shutdown) = oneshot::channel();
         let (engine, meter) = engines::session_with_options(policy, proxy, log);
         let state = engine.state();
+        let events = engine.logs();
         let task = tokio::spawn(async move {
             let connection = Connection {
                 data: &data,
@@ -133,6 +134,7 @@ impl Profiles {
             .await
         });
         Some(Session {
+            events,
             meter,
             stop: Some(stop),
             state,
@@ -168,6 +170,7 @@ impl Options {
 
 #[derive(Debug)]
 pub struct Session {
+    events: tokio::sync::broadcast::Receiver<bydlo_core::redaction::Event>,
     meter: watch::Receiver<crate::network::counters::Meter>,
     stop: Option<oneshot::Sender<()>>,
     state: watch::Receiver<engines::State>,
@@ -178,6 +181,9 @@ pub struct SessionStats {
     pub seconds: u64,
     pub bytes: Option<(u64, u64)>,
 }
+
+mod diagnostics;
+pub use diagnostics::Diagnostics;
 
 impl Session {
     /// Current continuous connection. A reconnect starts a new engine and resets both totals.
