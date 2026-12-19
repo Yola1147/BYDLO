@@ -193,6 +193,7 @@ impl Import {
             Ok(Parsed::Login(config, name)) => Ok(Step::Login((config, name))),
             Err(import::Error::Links) => Err(invalid),
             Err(import::Error::AmneziaWg) => Err(Notice::AwgRejected),
+            Err(import::Error::UnsupportedOptions) => Err(Notice::UnsupportedOptions),
             Err(import::Error::OpenVpn) => Err(Notice::OpenvpnRejected),
         }
     }
@@ -211,7 +212,13 @@ impl Import {
                 if bytes.len() > IMPORT_BYTES {
                     return Err(Notice::ReadFailed);
                 }
-                desktop::parse_qr_image(&bytes).map_err(|_| Notice::InvalidQr)
+                desktop::parse_qr_image(&bytes).map_err(|e| {
+                    if import::unsupported_options(&e) {
+                        Notice::UnsupportedOptions
+                    } else {
+                        Notice::InvalidQr
+                    }
+                })
             }
         }
     }
@@ -332,6 +339,10 @@ mod tests {
 
     #[test]
     fn import_errors_do_not_require_native_dialogs() {
+        assert!(matches!(
+            Import::Clipboard("trojan://fake@example.org:443?allowInsecure=1".into()).parse(),
+            Err(Notice::UnsupportedOptions)
+        ));
         assert!(matches!(
             Import::Clipboard("bad".into()).parse(),
             Err(Notice::InvalidSubscription)

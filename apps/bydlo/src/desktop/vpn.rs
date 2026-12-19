@@ -96,6 +96,7 @@ impl Vpn {
                 Ok(Err(Error::AmneziaWgMissing)) => Notice::AwgMissing,
                 Ok(Err(Error::OpenVpnMissing)) => Notice::OpenvpnMissing,
                 Ok(Err(Error::HelperRequired)) => Notice::HelperRequired,
+                Ok(Err(Error::Config(ConfigError::Option))) => Notice::UnsupportedOptions,
                 Ok(Err(Error::Config(ConfigError::PlainVless))) => Notice::XrayPlainVless,
                 Ok(Err(Error::Version)) => Notice::VersionMismatch,
                 _ => Notice::ConnectionFailed,
