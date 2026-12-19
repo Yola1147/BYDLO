@@ -66,6 +66,40 @@ pub(super) fn bind(
     state: Rc<RefCell<Vpn>>,
     store: Arc<Store>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    {
+        let weak = ui.as_weak();
+        let data = store.clone();
+        ui.on_enable_key_file(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.get_mock()
+                || ui.get_safe()
+                || ui.get_loading()
+                || ui.get_notice() != Notice::OfferKeyFile
+            {
+                return;
+            }
+            ui.set_loading(true);
+            let store = data.clone();
+            let weak = ui.as_weak();
+            if slint::spawn_local(async move {
+                let result =
+                    tokio::task::spawn_blocking(move || Profiles::enable_key_file(&store)).await;
+                let Some(ui) = weak.upgrade() else { return };
+                ui.set_loading(false);
+                ui.set_notice(match result {
+                    Ok(Ok(())) => Notice::KeyFileEnabled,
+                    Ok(Err(e)) => profile_error(e),
+                    Err(_) => Notice::ProfileStorageFailed,
+                });
+            })
+            .is_err()
+            {
+                ui.set_loading(false);
+                ui.set_notice(Notice::ProfileStorageFailed);
+            }
+        });
+    }
     if ui.get_mock() {
         let mut state = state.borrow_mut();
         state.profiles.append(desktop::parse_subscription(

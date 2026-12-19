@@ -105,6 +105,18 @@ msgid "Profile limit reached."
 msgstr "Достигнут лимит профилей."
 
 msgctxt "Desktop"
+msgid "Secret Service is unavailable. A key file is less secure: anyone who can read your data directory can decrypt your profiles."
+msgstr "Secret Service недоступен. Файл ключа защищён слабее. Любой, кто может прочитать каталог данных, сможет расшифровать профили."
+
+msgctxt "Desktop"
+msgid "Key file enabled. Import your profiles again."
+msgstr "Файл ключа создан. Повторите импорт профилей."
+
+msgctxt "Desktop"
+msgid "Use a key file"
+msgstr "Использовать файл ключа"
+
+msgctxt "Desktop"
 msgid "Cannot unlock profiles. Check the system keyring."
 msgstr "Не удалось открыть профили. Проверьте системное хранилище ключей."
 

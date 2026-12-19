@@ -25,6 +25,8 @@ export enum Notice {
     proxy-recovery-required,
     proxy-unsupported,
     profile-limit,
+    offer-key-file,
+    key-file-enabled,
     vault-locked,
     profile-recovery-required,
     profile-storage-failed,
@@ -383,6 +385,7 @@ export component Desktop inherits Window {
         || notice == Notice.report-copied || notice == Notice.link-copied
         || notice == Notice.duplicate-profiles || notice == Notice.profiles-added || notice == Notice.driver-installed
         || notice == Notice.helper-installed || notice == Notice.helper-removed
+        || notice == Notice.key-file-enabled
         || notice == Notice.theme-exported || notice == Notice.theme-imported
         || notice == Notice.transfer-exported;
     private property <bool> failed: phase == Phase.idle && connection-error;
@@ -426,6 +429,7 @@ export component Desktop inherits Window {
     callback apply-transfer(bool);
     callback cancel-transfer();
     callback toggle();
+    callback enable-key-file();
     in property <StorageState> storage-state;
     private property <bool> confirm-restore;
     callback restore-state();
@@ -494,6 +498,8 @@ export component Desktop inherits Window {
         if notice == Notice.proxy-recovery-required { return @tr("Network recovery required. Open Settings → Restore network."); }
         if notice == Notice.proxy-unsupported { return @tr("macOS uses PAC, automatic proxy discovery or proxy authentication. Turn off the system proxy in BYDLO to keep these settings."); }
         if notice == Notice.profile-limit { return @tr("Profile limit reached."); }
+        if notice == Notice.offer-key-file { return @tr("Secret Service is unavailable. A key file is less secure: anyone who can read your data directory can decrypt your profiles."); }
+        if notice == Notice.key-file-enabled { return @tr("Key file enabled. Import your profiles again."); }
         if notice == Notice.vault-locked { return @tr("Cannot unlock profiles. Check the system keyring."); }
         if notice == Notice.profile-recovery-required { return @tr("Profile recovery required. The original files are unchanged."); }
         if notice == Notice.profile-storage-failed { return @tr("Cannot read or save profiles. Check the data directory."); }
@@ -1165,6 +1171,22 @@ export component Desktop inherits Window {
                 }
             }
         }
+        if root.notice == Notice.offer-key-file : VerticalLayout {
+            padding-left: root.margin + root.safe-area-insets.left;
+            padding-right: root.margin + root.safe-area-insets.right;
+            Text { text: root.notice-text; wrap: word-wrap; color: root.danger; font-size: 13px; }
+            HorizontalLayout {
+                Action {
+                    label: @tr("Use a key file");
+                    enabled: !root.loading; ink: root.highlight;
+                    activate => { root.enable-key-file(); }
+                }
+                Action {
+                    label: @tr("Cancel"); enabled: !root.loading; ink: root.muted;
+                    activate => { root.notice = Notice.none; }
+                }
+            }
+        }
         if root.storage-state != StorageState.ready : VerticalLayout {
             padding-left: root.margin + root.safe-area-insets.left;
             padding-right: root.margin + root.safe-area-insets.right;
@@ -1194,7 +1216,7 @@ export component Desktop inherits Window {
                 }
             }
         }
-        if root.notice != Notice.none : HorizontalLayout {
+        if root.notice != Notice.none && root.notice != Notice.offer-key-file : HorizontalLayout {
             padding-left: root.margin + root.safe-area-insets.left;
             padding-right: root.margin + root.safe-area-insets.right; spacing: 8px;
             Text { text: root.notice-text; wrap: word-wrap; color: root.informational ? root.ink : root.danger; vertical-alignment: center; horizontal-stretch: 1; font-size: 13px; }

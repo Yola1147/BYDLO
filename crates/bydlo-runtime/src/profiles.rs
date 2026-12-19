@@ -10,6 +10,9 @@ use bydlo_core::{
 };
 use std::sync::Arc;
 
+#[cfg(target_os = "linux")]
+mod key_file;
+
 pub const MAX_PROFILES: usize = 2048;
 
 #[derive(Debug, thiserror::Error)]
@@ -18,6 +21,9 @@ pub enum ProfileError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Vault(#[from] VaultError),
+    #[cfg(target_os = "linux")]
+    #[error("system keyring unavailable for a new vault")]
+    OfferKeyFile,
     #[error("profile limit reached")]
     Limit,
     #[error("profile recovery required")]
@@ -116,6 +122,8 @@ impl Profiles {
         if index > MAX_PROFILES {
             return Err(ProfileError::Limit);
         }
+        #[cfg(target_os = "linux")]
+        let keys = key_file::select(store, keys, state.settings.linux_key_file);
         let vault = Vault::new(store, keys);
         // Validate the current bindings before publishing any additional record.
         let mut items = vault.unlock_all(&state.profiles)?;
@@ -128,7 +136,16 @@ impl Profiles {
             let new = additions(items.iter(), data)?;
             // A crash between the writes can leave unreferenced encrypted records,
             // never public profiles with missing secrets. Preserve backup bindings.
-            state.profiles.extend(vault.append_locked(&new)?);
+            let appended = vault.append_locked(&new);
+            #[cfg(target_os = "linux")]
+            if matches!(appended, Err(VaultError::Keyring))
+                && !state.settings.linux_key_file
+                && state.profiles.is_empty()
+                && key_file::can_initialize(store)
+            {
+                return Err(ProfileError::OfferKeyFile);
+            }
+            state.profiles.extend(appended?);
             store.save_locked(&state)?;
             items.extend(new);
         }
