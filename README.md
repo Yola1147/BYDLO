@@ -16,6 +16,14 @@ BYDLO — бесплатный open-source клиент с графически�
 OpenVPN), [Zapret](https://github.com/Flowseal/zapret-discord-youtube) и
 [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) через один простой интерфейс.
 
+<p align="center">
+  <img src="docs/images/desktop-6.png" width="265" alt="Вкладка VPN в тёмной теме: имитация подключения активна, в списке два вымышленных профиля">
+  <img src="docs/images/desktop-7.png" width="265" alt="Вкладка «Инструменты» в светлой теме: TgWsProxy и имитация Zapret">
+  <img src="docs/images/desktop-8.png" width="265" alt="Вкладка «Настройки» в светлой теме: язык, тема и акцент">
+</p>
+
+<p align="center"><sub>BYDLO 0.9, версия в разработке. Снимки сделаны в Mock-режиме: подключения имитируются, профили вымышлены.</sub></p>
+
 ## Состояние проекта
 
 > **В `main` идёт разработка BYDLO 0.9 — новой версии на Rust.** Пользоваться ей пока нельзя.

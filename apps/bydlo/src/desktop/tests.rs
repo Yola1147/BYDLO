@@ -20,7 +20,13 @@ fn snapshot(ui: &Desktop, shot: i32, width: f32, height: f32) {
         (width as u32, height as u32)
     );
     if let Some(dir) = std::env::var_os("BYDLO_SCREENSHOTS") {
-        let path = std::path::PathBuf::from(dir).join(format!("desktop-{shot}.png"));
+        // English shots live in `en/`, so one run refreshes both sets.
+        let mut dir = std::path::PathBuf::from(dir);
+        if ui.prefs().language == Some(AppLanguage::En) {
+            dir.push("en");
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("desktop-{shot}.png"));
         let mut encoder = png::Encoder::new(
             std::fs::File::create(path).unwrap(),
             image.width(),
@@ -278,7 +284,11 @@ fn mock_desktop_session() {
     assert!(ui.get_zap() && !ui.get_zap_busy());
     ui.invoke_zapret();
     assert!(!ui.get_zap());
-    for shot in (0..9).chain(16..19) {
+    // Shots 6..9 illustrate the README files, so they are taken in both languages.
+    let shots = (0..9)
+        .chain(16..19)
+        .map(|shot| (shot, (3..6).contains(&shot)));
+    for (shot, english) in shots.chain((6..9).map(|shot| (shot, true))) {
         let (width, height) = match shot {
             0..=2 => (1000., 660.),
             16..=18 => (820., 580.),
@@ -287,11 +297,7 @@ fn mock_desktop_session() {
         };
         let page = if shot >= 16 { shot - 16 } else { shot % 3 };
         ui.set_page(page);
-        let language = if (3..6).contains(&shot) {
-            Language::En
-        } else {
-            Language::Ru
-        };
+        let language = if english { Language::En } else { Language::Ru };
         ui.invoke_select_language(language);
         assert_eq!(
             ui.menu().labels[1],

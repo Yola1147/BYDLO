@@ -43,9 +43,9 @@ Ces captures de la version 0.9 en développement montrent l’interface anglaise
 avec des profils fictifs.
 
 <p align="center">
-  <img src="docs/images/en/desktop-3.png" width="31%" alt="Onglet VPN avec une connexion simulée active">
-  <img src="docs/images/en/desktop-4.png" width="31%" alt="Onglet Tools avec les outils réseau">
-  <img src="docs/images/en/desktop-5.png" width="31%" alt="Onglet Settings avec les paramètres de l’application">
+  <img src="docs/images/en/desktop-6.png" width="265" alt="Onglet VPN en thème sombre avec une connexion simulée active et deux profils fictifs">
+  <img src="docs/images/en/desktop-7.png" width="265" alt="Onglet Tools en thème clair avec TgWsProxy et la simulation de Zapret">
+  <img src="docs/images/en/desktop-8.png" width="265" alt="Onglet Settings en thème clair avec la langue, le thème et la couleur d’accentuation">
 </p>
 
 ### Si vous utilisez la version 0.4
