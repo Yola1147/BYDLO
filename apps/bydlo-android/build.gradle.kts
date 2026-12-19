@@ -8,11 +8,11 @@ val ndkRevision = "28.2.13676358"
 fun libraries(profile: String) = layout.buildDirectory.dir("generated/jniLibs/$profile").get().asFile
 
 // Set from the release tag, as for the desktop app (bydlo-core, VERSION).
-val release = System.getenv("BYDLO_RELEASE_VERSION")
-val version = release ?: "0.9.0-dev"
+val releaseVersion = System.getenv("BYDLO_RELEASE_VERSION")
+val appVersion = releaseVersion ?: "0.9.0-dev"
 
 // 0.9.0-beta.1 is 90001 and 0.9.0 is 90099, so a stable version always updates its betas.
-fun versionCode(version: String): Int {
+fun codeOf(version: String): Int {
     val parts = Regex("""(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?""").matchEntire(version)
         ?: throw GradleException("Unexpected version: $version")
     val (major, minor, patch, beta) = parts.destructured
@@ -33,8 +33,8 @@ android {
         applicationId = "org.bydlo.preview"
         minSdk = 26
         targetSdk = 36
-        versionCode = if (release == null) 1 else versionCode(version)
-        versionName = version
+        versionCode = if (releaseVersion == null) 1 else codeOf(appVersion)
+        versionName = appVersion
         ndk { abiFilters += targets.keys }
     }
     buildFeatures { buildConfig = true }
