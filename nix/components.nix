@@ -1,5 +1,5 @@
 # Offline component bundle for the helper: the same upstream archives, URLs and SHA-256
-# as components/components.lock.json (ADR-0003). The helper extracts and verifies them
+# as components/components.lock.json (ADR-0013). The helper extracts and verifies them
 # itself and never downloads anything.
 {
   lib,

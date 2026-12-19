@@ -1,4 +1,4 @@
-//! Safe subset of OpenVPN client configurations (ADR-0003).
+//! Safe subset of OpenVPN client configurations (ADR-0013).
 //!
 //! Every directive is allow-listed. Scripts, plugins, the management interface and every
 //! reference to an external file are refused, and key material is accepted only as inline

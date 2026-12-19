@@ -86,7 +86,7 @@ docs/                  Аудит, ADR, дорожная карта, сборк�
 
 Набор протоколов и движков 0.9 зафиксирован в [ADR-0006](docs/adr/0006-scope-0.9.md); новый — только через issue
 с ответами на пять вопросов оттуда. Движки не переписываются: BYDLO запускает upstream-реализации
-([ADR-0003](docs/adr/0003-engine-delivery.md)) и указывает их авторство в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+([ADR-0013](docs/adr/0013-bundled-engines.md)) и указывает их авторство в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Процесс: issue → ветка → PR
 

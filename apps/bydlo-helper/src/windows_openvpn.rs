@@ -1,4 +1,4 @@
-//! OpenVPN 2.7 with DCO on Windows (ADR-0003).
+//! OpenVPN 2.7 with DCO on Windows (ADR-0013).
 //!
 //! The official MSI is never run. The helper extracts the engine, `tapctl.exe` and the signed DCO
 //! driver from the verified package into a fresh protected directory for every operation.

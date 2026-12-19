@@ -96,7 +96,7 @@ Consultez l’[ADR-0001](docs/adr/0001-rust-workspace.md).
 
 L’[ADR-0006](docs/adr/0006-scope-0.9.md) fixe la liste des protocoles et des moteurs de la version 0.9.
 Pour proposer un ajout, ouvrez un ticket et répondez aux cinq questions de cet ADR. BYDLO utilise
-les moteurs d’origine sans les réécrire ([ADR-0003](docs/adr/0003-engine-delivery.md)) et cite leurs auteurs
+les moteurs d’origine sans les réécrire ([ADR-0013](docs/adr/0013-bundled-engines.md)) et cite leurs auteurs
 dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Étapes à suivre — ticket → branche → PR

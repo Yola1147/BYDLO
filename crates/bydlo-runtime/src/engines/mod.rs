@@ -61,7 +61,7 @@ impl Connection<'_> {
             return Err(Error::Config(generate::Error::Credentials));
         }
         let version = if cfg!(target_os = "linux") {
-            // The helper selects the root-controlled distribution package (ADR-0003).
+            // The helper selects the root-controlled distribution package (ADR-0013).
             "system".to_owned()
         } else {
             Package::current(Id::OpenVpn)
