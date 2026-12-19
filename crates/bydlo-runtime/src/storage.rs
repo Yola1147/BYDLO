@@ -49,7 +49,7 @@ impl Accent {
 }
 impl Default for Accent {
     fn default() -> Self {
-        Self::IRIS
+        Self::JADE
     }
 }
 impl Serialize for Accent {
