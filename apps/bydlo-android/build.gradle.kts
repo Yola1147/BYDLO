@@ -116,9 +116,11 @@ fun buildRust(profile: String, abi: String, target: String) =
         commandLine(listOf("cargo", "build", "--locked", "--target", target, "-p", "bydlo-android") + mode)
     }
 
-fun stageLibraries(profile: String, targets: Map<String, String>) =
-    tasks.register<Sync>("stageLibraries_$profile") {
-        dependsOn(targets.map { (abi, target) -> buildRust(profile, abi, target) })
+fun stageLibraries(profile: String, targets: Map<String, String>): TaskProvider<Sync> {
+    // Gradle forbids registering a task while another one is being configured.
+    val builds = targets.map { (abi, target) -> buildRust(profile, abi, target) }
+    return tasks.register<Sync>("stageLibraries_$profile") {
+        dependsOn(builds)
         into(libraries(profile))
         targets.forEach { (abi, target) ->
             from(cargoOutput.resolve("$target/$profile/libbydlo_android.so")) { into(abi) }
@@ -127,6 +129,7 @@ fun stageLibraries(profile: String, targets: Map<String, String>) =
             }
         }
     }
+}
 
 val debugLibraries = stageLibraries("debug", targets)
 val releaseLibraries = stageLibraries("release", targets.filterKeys { it == "arm64-v8a" })
