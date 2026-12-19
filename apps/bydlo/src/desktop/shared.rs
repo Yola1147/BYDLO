@@ -133,6 +133,8 @@ pub(super) fn profile_error(error: ProfileError) -> Notice {
         ProfileError::Limit => Notice::ProfileLimit,
         ProfileError::Duplicate => Notice::DuplicateProfiles,
         ProfileError::Changed => Notice::ProfilesChanged,
+        #[cfg(target_os = "linux")]
+        ProfileError::OfferKeyFile => Notice::OfferKeyFile,
         ProfileError::Vault(_) => Notice::VaultLocked,
         ProfileError::Recovery => Notice::ProfileRecoveryRequired,
         ProfileError::Store(_) => Notice::ProfileStorageFailed,

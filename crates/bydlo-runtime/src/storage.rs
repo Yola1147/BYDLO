@@ -70,6 +70,9 @@ pub struct Settings {
     /// None keeps the default distinct from an explicit choice before 0.4 migration.
     pub language: Option<Language>,
     pub auto_update_subscriptions: bool,
+    /// Local Linux consent, set only while holding the profile writer lock.
+    #[serde(default)]
+    pub linux_key_file: bool,
     pub theme: Theme,
     pub accent: Accent,
     pub tinted: bool,
@@ -354,6 +357,7 @@ impl Store {
             return Err(StoreError::Damaged);
         };
         settings.auto_update_subscriptions = state.settings.auto_update_subscriptions;
+        settings.linux_key_file = state.settings.linux_key_file;
         if state.settings.language.is_none() && settings.language == Some(Language::Ru) {
             settings.language = None;
         }
