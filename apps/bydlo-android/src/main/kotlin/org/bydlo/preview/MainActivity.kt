@@ -97,6 +97,12 @@ class MainActivity : NativeActivity() {
     fun takeTransfer(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray =
         results.poll() ?: ByteArray(0)
 
+    @Suppress("unused")
+    fun openVpnSettings(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray {
+        startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+        return ByteArray(0)
+    }
+
     // Called from Rust after its safety check. Android asks for the VPN consent once.
     @Suppress("unused")
     fun connectVpn(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray {

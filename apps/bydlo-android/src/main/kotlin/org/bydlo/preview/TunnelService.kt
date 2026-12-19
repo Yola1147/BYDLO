@@ -8,6 +8,8 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -25,24 +27,61 @@ class TunnelService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
     // Android stops the service only if no newer start has arrived.
     private var start = 0
+    private var managed = false
+    private val timer = Handler(Looper.getMainLooper())
+    @Volatile private var revoked = false
+    private var retryDelay = 5_000L
+    private var generation = 0
+
+    private fun reportManaged(value: Boolean) {
+        managed = value
+        Native.managed(value)
+    }
+
+    @Suppress("unused") // Called by the platform key store before NativeActivity exists.
+    fun unwrapVaultKey(wrapped: ByteArray): ByteArray = VaultKeystore.unwrap(wrapped)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (BuildConfig.MOCK) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val systemStart = intent?.action == SERVICE_INTERFACE || intent?.action == null
         when (intent?.action) {
-            CONNECT -> {
+            CONNECT, SERVICE_INTERFACE, null -> {
+                revoked = false
                 try {
                     startForeground(NOTIFICATION, notification(R.string.vpn_connecting))
                 } catch (e: RuntimeException) {
                     // The consent was withdrawn in between.
                     worker.execute {
-                        Native.end(Native.INTERFACE)
+                        if (!systemStart) Native.end(Native.INTERFACE)
                         finish(startId)
                     }
                     return START_NOT_STICKY
                 }
-                worker.execute { connect(startId) }
+                worker.execute {
+                    if (revoked) return@execute finish(startId)
+                    generation++
+                    val always = if (Build.VERSION.SDK_INT >= 29) isAlwaysOn else systemStart
+                    if (systemStart) {
+                        if (tunnel != null) {
+                            start = startId
+                            reportManaged(always)
+                            showConnected()
+                            return@execute
+                        }
+                        // Never launch the consent UI from the background. Platform starts
+                        // have no app action on older Android versions.
+                        if (!always || !restoreProfile()) return@execute finish(startId)
+                    }
+                    reportManaged(always)
+                    connect(startId)
+                }
+                if (systemStart) return START_STICKY
             }
             DISCONNECT -> worker.execute {
-                Native.end(Native.USER)
+                if (!managed) Native.end(Native.USER)
                 finish(startId)
             }
             else -> worker.execute { finish(startId) }
@@ -52,12 +91,50 @@ class TunnelService : VpnService() {
 
     // The user or another VPN app took the VPN away.
     override fun onRevoke() {
-        worker.execute { Native.end(Native.USER) }
+        revoked = true
+        timer.removeCallbacksAndMessages(null)
+        worker.execute {
+            reportManaged(false)
+            Native.end(Native.USER)
+            if (tunnel == null) stopSelf()
+        }
     }
 
     override fun onDestroy() {
-        worker.execute { if (tunnel != null) Native.end(Native.USER) }
+        revoked = true
+        timer.removeCallbacksAndMessages(null)
+        worker.execute {
+            if (managed) reportManaged(false)
+            if (tunnel != null) Native.end(Native.USER)
+        }
         super.onDestroy()
+    }
+
+    private fun restoreProfile(): Boolean = try {
+        !revoked && VpnService.prepare(this) == null && Native.restore(this)
+    } catch (e: Exception) {
+        false
+    }
+
+    // Only retry engine failures. A missing profile, revoked permission or a bad
+    // exclusion needs a user action, never a fallback profile or a consent dialog.
+    private fun retryOrFinish(startId: Int) {
+        if (!managed || revoked) return finish(startId)
+        start = startId
+        val ticket = generation
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION, notification(R.string.vpn_connecting))
+        timer.postDelayed({
+            worker.execute {
+                if (ticket != generation || revoked || tunnel != null) return@execute
+                if ((Build.VERSION.SDK_INT >= 29 && !isAlwaysOn) || !restoreProfile()) {
+                    finish(startId)
+                } else {
+                    connect(startId)
+                }
+            }
+        }, retryDelay)
+        retryDelay = minOf(60_000L, retryDelay * 2)
     }
 
     private fun connect(startId: Int) {
@@ -77,19 +154,24 @@ class TunnelService : VpnService() {
             return finish(startId)
         }
         tunnel = tun
-        if (!Native.run(tun.fd)) {
+        if (revoked) {
+            Native.end(Native.USER)
             close()
             return finish(startId)
         }
+        if (!Native.run(tun.fd)) {
+            close()
+            return retryOrFinish(startId)
+        }
+        retryDelay = 5_000L
         start = startId
-        getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION, notification(R.string.vpn_connected))
+        showConnected()
         Thread({
             Native.watch()
             worker.execute {
                 if (tunnel === tun) {
                     close()
-                    finish(start)
+                    retryOrFinish(start)
                 }
             }
         }, "bydlo-watch").start()
@@ -98,7 +180,11 @@ class TunnelService : VpnService() {
     /** Stops the service unless an interface is up or a newer start waits. */
     private fun finish(startId: Int) {
         start = startId
-        if (tunnel == null) stopSelf(startId)
+        if (tunnel == null) {
+            generation++
+            if (managed) reportManaged(false)
+            stopSelf(startId)
+        }
     }
 
     private fun close() {
@@ -130,6 +216,11 @@ class TunnelService : VpnService() {
         return builder.establish()
     }
 
+    private fun showConnected() {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION, notification(R.string.vpn_connected))
+    }
+
     private fun window(): PendingIntent = PendingIntent.getActivity(
         this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
     )
@@ -142,14 +233,16 @@ class TunnelService : VpnService() {
             this, 0, Intent(this, TunnelService::class.java).setAction(DISCONNECT), PendingIntent.FLAG_IMMUTABLE,
         )
         val icon = Icon.createWithResource(this, R.drawable.ic_vpn)
-        return Notification.Builder(this, CHANNEL)
+        val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(icon)
             .setContentTitle("BYDLO")
             .setContentText(getString(state))
             .setContentIntent(window())
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(icon, getString(R.string.vpn_disconnect), stop).build())
-            .build()
+        if (!managed && state == R.string.vpn_connected) {
+            builder.addAction(Notification.Action.Builder(icon, getString(R.string.vpn_disconnect), stop).build())
+        }
+        return builder.build()
     }
 
     companion object {

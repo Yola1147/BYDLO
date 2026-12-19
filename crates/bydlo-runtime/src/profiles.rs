@@ -249,6 +249,9 @@ impl Profiles {
             store.save_locked(&state)?;
         } else {
             let removed = state.profiles.remove(index);
+            if state.settings.last_android_vpn.as_ref() == Some(&removed.id) {
+                state.settings.last_android_vpn = None;
+            }
             result.profiles.1.retain_mut(|feed| {
                 feed.members.retain(|member| member != &removed.id);
                 !feed.members.is_empty()

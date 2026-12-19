@@ -2,7 +2,7 @@ package org.bydlo.preview
 
 /**
  * The connection lives in Rust (apps/bydlo-android/src/vpn.rs). Nothing here starts unless the
- * window asked for a connection and the safety policy allowed it. `run`, `watch` and `end`
+ * window or Android requested a connection and the safety policy allowed it. `run`, `watch` and `end`
  * block: never call them on the main thread.
  */
 object Native {
@@ -13,12 +13,16 @@ object Native {
     const val EXCLUDED_APP = 3
 
     init {
-        // NativeActivity has already loaded it; this makes the methods below visible.
+        // Android can start the VPN before the first NativeActivity.
         System.loadLibrary("bydlo_android")
     }
 
     /** `key value` lines for VpnService.Builder, or null if no connection waits. */
     external fun begin(): String?
+
+    /** Restores only the last successful device profile, on the service worker. */
+    external fun restore(service: TunnelService): Boolean
+    external fun managed(enabled: Boolean)
 
     /** Starts the engine on the interface. Rust duplicates the descriptor. */
     external fun run(tun: Int): Boolean

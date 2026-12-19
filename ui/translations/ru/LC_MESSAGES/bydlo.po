@@ -1194,3 +1194,15 @@ msgstr "Проверьте имена пакетов в настройках и 
 msgctxt "Desktop"
 msgid "Enable an engine for this profile in Settings → Advanced."
 msgstr "Включите движок для этого профиля в разделе «Настройки → Дополнительно»."
+
+msgctxt "Desktop"
+msgid "Android VPN settings"
+msgstr "Настройки VPN в Android"
+
+msgctxt "Desktop"
+msgid "For always-on VPN, connect once in Whole device mode, then enable Always-on VPN for BYDLO in Android settings. Android will use your last successful VPN profile."
+msgstr "Для постоянной VPN один раз подключитесь в режиме «Всё устройство». Затем в настройках Android включите «Постоянная VPN» для BYDLO. Будет использоваться последний успешно запущенный VPN-профиль."
+
+msgctxt "Desktop"
+msgid "Cannot open VPN settings. Open them in Android settings."
+msgstr "Не удалось открыть настройки VPN. Откройте их в настройках Android."

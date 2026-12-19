@@ -18,6 +18,12 @@ use std::{
     time::Duration,
 };
 
+static MANAGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn managed() -> bool {
+    MANAGED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Wire the connect button to the VPN connection of this process. It may already be running
 /// from an earlier window. Returns the timer that follows it; keep it as long as the window.
 pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Timer {
@@ -26,10 +32,26 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
     }
     ui.set_received("—".into());
     ui.set_sent("—".into());
+    let weak = ui.as_weak();
+    ui.on_vpn_settings(move || {
+        if !vpn::open_settings()
+            && let Some(ui) = weak.upgrade()
+        {
+            ui.set_notice(Notice::VpnSettingsUnavailable);
+        }
+    });
     let shown = Rc::new(Cell::new(None));
     let last = shown.clone();
     let refresh = move |ui: &Desktop| {
         let status = vpn::status();
+        ui.set_system_vpn(
+            managed() && matches!(status, Status::Connecting | Status::Connected { .. }),
+        );
+        if ui.get_system_vpn()
+            && let Some(index) = vpn::active().and_then(|i| i32::try_from(i).ok())
+        {
+            ui.set_selected(index);
+        }
         if let Status::Connected { since } = status {
             let t = since.elapsed().as_secs();
             ui.set_elapsed(format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60).into());
@@ -53,7 +75,11 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
     ui.on_toggle(move || {
         let Some(ui) = weak.upgrade() else { return };
         if ui.get_phase() != Phase::Idle {
-            vpn::disconnect();
+            if managed() {
+                ui.invoke_vpn_settings();
+            } else {
+                vpn::disconnect();
+            }
             return;
         }
         let Ok(index) = usize::try_from(ui.get_selected()) else {
@@ -100,6 +126,30 @@ fn notice(error: Error) -> Notice {
         Error::Engine(engines::Error::Config(_)) => Notice::ProtocolUnsupported,
         Error::Engine(_) | Error::Interface => Notice::ConnectionFailed,
     }
+}
+
+#[allow(unsafe_code, non_snake_case)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_bydlo_preview_Native_managed<'l>(
+    _env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+    enabled: jboolean,
+) {
+    MANAGED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The system can start TunnelService with no activity and no unlocked profiles in memory.
+#[allow(unsafe_code, non_snake_case)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_bydlo_preview_Native_restore<'l>(
+    mut env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+    service: JObject<'l>,
+) -> jboolean {
+    env.with_env(|env| -> jni::errors::Result<_> {
+        Ok(vpn::service_storage(env, &service)?.is_some_and(|(dir, keys)| vpn::restore(dir, keys)))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// Interface settings, or null if no connection waits for the interface.
