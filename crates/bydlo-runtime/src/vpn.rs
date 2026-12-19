@@ -2,20 +2,23 @@
 //! so the connection survives the window. The window asks for a connection, `TunnelService`
 //! brings the interface and this module runs the engine.
 //!
-//! The configuration stays in Rust: the service receives only [`generate::ANDROID_VPN`].
+//! The configuration stays in Rust: the service receives only interface settings.
 use crate::{
     engines::{
         self, State,
         library::{LibraryEngine, LibraryKind, Native},
     },
     safety::{GuardedAction, SafetyPolicy},
+    storage::AndroidOptions,
 };
 use bydlo_core::{
     engine::Engine,
     generate::{self, Mode, Routing},
-    profile::{ImportedProfile, Protocol, Secret},
+    profile::{Credentials, ImportedProfile, Protocol, Secret},
 };
 use std::{
+    fmt::Write as _,
+    num::NonZeroU16,
     sync::{Mutex, MutexGuard, PoisonError},
     time::Instant,
 };
@@ -28,6 +31,8 @@ pub enum Error {
     Engine(#[from] engines::Error),
     #[error("the user did not allow the VPN connection")]
     Permission,
+    #[error("invalid or missing excluded application")]
+    ExcludedApp,
     #[error("Android did not create the VPN interface")]
     Interface,
 }
@@ -41,10 +46,125 @@ pub enum Status {
     Failed(Error),
 }
 
+struct Plan {
+    kind: LibraryKind,
+    config: Secret<String>,
+    interface: Option<String>,
+}
+
+fn wireguard(profile: &ImportedProfile) -> Result<Plan, engines::Error> {
+    let Credentials::AmneziaWg(text) = &profile.credentials else {
+        return Err(generate::Error::Credentials.into());
+    };
+    let wg = bydlo_core::tunnel_import::wireguard(text.expose())
+        .map_err(|_| generate::Error::Credentials)?;
+    let device = generate::amneziawg(&wg)?;
+    let mut interface = String::from("mtu 1280\n");
+    for address in device.addresses {
+        let _ = writeln!(interface, "address {} {}", address.ip, address.bits);
+    }
+    for route in device.routes {
+        let _ = writeln!(interface, "route {} {}", route.ip, route.bits);
+    }
+    for dns in device.dns {
+        let _ = writeln!(interface, "dns {dns}");
+    }
+    Ok(Plan {
+        kind: LibraryKind::AmneziaWg,
+        config: device.uapi,
+        interface: Some(interface),
+    })
+}
+
+fn plan(
+    profile: &ImportedProfile,
+    routing: Routing<'_>,
+    options: &AndroidOptions,
+) -> Result<Plan, engines::Error> {
+    let protocol = &profile.profile.protocol;
+    if *protocol == Protocol::AmneziaWg {
+        if options.disable_awg {
+            return Err(engines::Error::Unsupported);
+        }
+        return wireguard(profile);
+    }
+    let proxy = options.proxy && !protocol.requires_device_mode();
+    let mode = if proxy {
+        Mode::Proxy(NonZeroU16::new(1080).ok_or(engines::Error::PortUnavailable)?)
+    } else {
+        Mode::Tun
+    };
+    let (kind, config) = if *protocol == Protocol::OpenVpn {
+        if options.disable_sing_box {
+            return Err(engines::Error::Unsupported);
+        }
+        (
+            LibraryKind::SingBox,
+            generate::android_openvpn(profile, routing)?,
+        )
+    } else {
+        let mut result = Err(engines::Error::Unsupported);
+        for (engine, kind, disabled) in [
+            (
+                Engine::SingBox,
+                LibraryKind::SingBox,
+                options.disable_sing_box,
+            ),
+            (Engine::Xray, LibraryKind::Xray, options.disable_xray),
+        ] {
+            if disabled {
+                continue;
+            }
+            match generate::generate(engine, profile, mode, routing) {
+                Ok(input) => {
+                    let config = if kind == LibraryKind::SingBox && !proxy {
+                        generate::android_tun(input.expose())?
+                    } else {
+                        input
+                    };
+                    result = Ok((kind, config));
+                    break;
+                }
+                Err(error) => result = Err(error.into()),
+            }
+        }
+        result?
+    };
+    Ok(Plan {
+        kind,
+        config,
+        interface: (!proxy).then(|| generate::ANDROID_VPN.to_owned()),
+    })
+}
+
+fn exclude_apps(interface: &mut String, apps: &str) -> Result<(), Error> {
+    // Package names must never introduce extra Builder commands.
+    if apps.len() > 4096 {
+        return Err(Error::ExcludedApp);
+    }
+    for name in apps
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        if !name.contains('.')
+            || !name.split('.').all(|part| {
+                part.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                    && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            })
+        {
+            return Err(Error::ExcludedApp);
+        }
+        let _ = writeln!(interface, "exclude {name}");
+    }
+    Ok(())
+}
+
 struct Shared {
     status: Status,
     /// The configuration of a connection that waits for the interface.
-    config: Option<Secret<String>>,
+    config: Option<Plan>,
+    proxy: bool,
 }
 
 /// Lock order: `engine`, then `shared`. The window reads only `shared`, so a starting or
@@ -67,6 +187,7 @@ impl<N: Native> Tunnel<N> {
             shared: Mutex::new(Shared {
                 status: Status::Idle,
                 config: None,
+                proxy: false,
             }),
         }
     }
@@ -75,21 +196,28 @@ impl<N: Native> Tunnel<N> {
         lock(&self.shared).status
     }
 
-    fn prepare(&self, profile: &ImportedProfile, routing: Routing<'_>) -> Result<(), Error> {
-        let config = self.config(profile, routing);
+    fn prepare(
+        &self,
+        profile: &ImportedProfile,
+        routing: Routing<'_>,
+        options: &AndroidOptions,
+    ) -> Result<bool, Error> {
+        let config = self.config(profile, routing, options);
         let mut shared = lock(&self.shared);
         if !matches!(shared.status, Status::Idle | Status::Failed(_)) {
             return Err(engines::Error::Busy.into());
         }
         match config {
             Ok(config) => {
+                let device = config.interface.is_some();
+                shared.proxy = !device;
                 shared.config = Some(config);
                 shared.status = Status::Connecting;
-                Ok(())
+                Ok(device)
             }
             Err(error) => {
-                shared.status = Status::Failed(error.into());
-                Err(error.into())
+                shared.status = Status::Failed(error);
+                Err(error)
             }
         }
     }
@@ -98,33 +226,38 @@ impl<N: Native> Tunnel<N> {
         &self,
         profile: &ImportedProfile,
         routing: Routing<'_>,
-    ) -> Result<Secret<String>, engines::Error> {
-        self.policy.ensure_allowed(GuardedAction::StartEngine)?;
+        options: &AndroidOptions,
+    ) -> Result<Plan, Error> {
         self.policy
-            .ensure_allowed(GuardedAction::PrivilegedOperation)?;
-        if profile.profile.protocol == Protocol::OpenVpn {
-            return Ok(generate::android_openvpn(profile, routing)?);
+            .ensure_allowed(GuardedAction::StartEngine)
+            .map_err(engines::Error::from)?;
+        let mut plan = plan(profile, routing, options)?;
+        if let Some(interface) = &mut plan.interface {
+            self.policy
+                .ensure_allowed(GuardedAction::PrivilegedOperation)
+                .map_err(engines::Error::from)?;
+            exclude_apps(interface, &options.excluded_apps)?;
         }
-        let input = generate::generate(Engine::SingBox, profile, Mode::Tun, routing)?;
-        Ok(generate::android_tun(input.expose())?)
+        Ok(plan)
     }
 
-    /// Interface settings, only while a connection waits for them.
-    fn begin(&self) -> Option<&'static str> {
-        let allowed = self
-            .policy
+    fn begin(&self) -> Option<String> {
+        self.policy
             .ensure_allowed(GuardedAction::PrivilegedOperation)
-            .is_ok();
-        (allowed && lock(&self.shared).config.is_some()).then_some(generate::ANDROID_VPN)
+            .ok()?;
+        lock(&self.shared).config.as_ref()?.interface.clone()
     }
 
     /// Starts the engine on the interface. Blocks until it is ready or has failed.
-    fn run(&self, tun: i32) -> bool {
+    fn run(&self, tun: Option<i32>) -> bool {
         let mut engine = lock(&self.engine);
-        let Some(config) = lock(&self.shared).config.take() else {
+        let Some(config) = lock(&self.shared)
+            .config
+            .take_if(|plan| plan.interface.is_some() == tun.is_some())
+        else {
             return false;
         };
-        let result = engine.start(LibraryKind::SingBox, &config, Some(tun));
+        let result = engine.start(config.kind, &config.config, tun);
         let mut shared = lock(&self.shared);
         // After a cancellation `end` waits for the engine and stops it.
         if shared.status == Status::Connecting {
@@ -184,7 +317,7 @@ impl<N: Native> Tunnel<N> {
 #[cfg(target_os = "android")]
 pub(crate) use process::profile_removed;
 #[cfg(target_os = "android")]
-pub use process::{active, begin, connect, disconnect, end, run, status, watch};
+pub use process::{active, begin, close_window, connect, disconnect, end, run, status, watch};
 
 #[cfg(target_os = "android")]
 mod process {
@@ -212,13 +345,29 @@ mod process {
 
     /// Prepares the connection and asks the activity to start the service. The result appears
     /// in [`status`].
-    pub fn connect(profiles: &Profiles, index: usize, routing: Routing<'_>) {
+    pub fn connect(
+        profiles: &Profiles,
+        index: usize,
+        routing: Routing<'_>,
+        options: &AndroidOptions,
+    ) {
         let Some(profile) = profiles.items().nth(index) else {
             return;
         };
-        if tunnel().prepare(profile, routing).is_ok() {
+        if let Ok(device) = tunnel().prepare(profile, routing, options) {
             SELECTED.store(index, Relaxed);
-            if request_vpn().is_err() {
+            if !device {
+                let started = std::thread::Builder::new()
+                    .name("bydlo-proxy".into())
+                    .spawn(|| {
+                        if tunnel().run(None) {
+                            tunnel().watch();
+                        }
+                    });
+                if started.is_err() {
+                    tunnel().end(Some(Error::Interface));
+                }
+            } else if request_vpn().is_err() {
                 tunnel().end(Some(Error::Interface));
             }
         }
@@ -235,6 +384,14 @@ mod process {
         (!matches!(status(), Status::Idle | Status::Failed(_))).then(|| SELECTED.load(Relaxed))
     }
 
+    /// The local proxy has no service or notification. Never leave it running without its window.
+    pub fn close_window() {
+        let proxy = lock(&tunnel().shared).proxy;
+        if proxy {
+            disconnect();
+        }
+    }
+
     /// Stops without blocking. The service sees that the engine has stopped and ends itself.
     pub fn disconnect() {
         if tunnel().cancel() {
@@ -248,11 +405,11 @@ mod process {
     }
 
     /// For the service, see `Native.kt`.
-    pub fn begin() -> Option<&'static str> {
+    pub fn begin() -> Option<String> {
         tunnel().begin()
     }
     pub fn run(tun: i32) -> bool {
-        tunnel().run(tun)
+        tunnel().run(Some(tun))
     }
     pub fn watch() {
         tunnel().watch();
@@ -278,14 +435,23 @@ mod tests {
     /// The library of one test. `load` is a plain function, so it finds the fake here.
     #[derive(Default)]
     struct Library {
+        kind: AtomicI32,
+        tun: AtomicI32,
         code: AtomicI32,
         starts: AtomicU32,
         sink: Mutex<Option<Sink>>,
     }
     impl Native for Arc<Library> {
         fn start(&self, engine: i32, config: &str, tun: i32, sink: Sink) -> Option<i32> {
-            assert_eq!((engine, tun), (LibraryKind::SingBox as i32, 7));
-            assert!(config.contains("example.org"));
+            if engine == LibraryKind::AmneziaWg as i32 {
+                assert_eq!(tun, 7);
+                assert!(config.starts_with("private_key="));
+            } else {
+                assert!(config.contains("example.org"));
+                assert!(matches!(tun, -1 | 7));
+            }
+            self.kind.store(engine, SeqCst);
+            self.tun.store(tun, SeqCst);
             self.starts.fetch_add(1, SeqCst);
             *lock(&self.sink) = Some(sink);
             Some(self.code.load(SeqCst))
@@ -311,7 +477,13 @@ mod tests {
     }
     fn prepare(tunnel: &Tunnel<Arc<Library>>, link: &str) -> Result<(), Error> {
         let profile = bydlo_core::import::parse_link(link).unwrap();
-        tunnel.prepare(&profile, Routing::EXCEPT_RUSSIAN)
+        tunnel
+            .prepare(
+                &profile,
+                Routing::EXCEPT_RUSSIAN,
+                &AndroidOptions::default(),
+            )
+            .map(|_| ())
     }
     const LINK: &str = "https://user:fake-secret@example.org:443";
 
@@ -323,9 +495,106 @@ mod tests {
             assert!(matches!(error, Error::Engine(engines::Error::Safety(_))));
             assert_eq!(tunnel.status(), Status::Failed(error));
             assert_eq!(tunnel.begin(), None);
-            assert!(!tunnel.run(7));
+            assert!(!tunnel.run(Some(7)));
+            let profile = bydlo_core::import::parse_link(LINK).unwrap();
+            let options = AndroidOptions {
+                proxy: true,
+                ..Default::default()
+            };
+            assert_eq!(tunnel.prepare(&profile, Routing::All, &options), Err(error));
+            assert!(!tunnel.run(None));
         }
         assert_eq!(LIBRARY.with(|l| l.starts.load(SeqCst)), 0);
+    }
+
+    #[test]
+    fn proxy_never_requests_an_interface_and_obeys_engine_switches() {
+        let tunnel = tunnel("");
+        let profile = bydlo_core::import::parse_link("socks://example.org:1234").unwrap();
+        let mut options = AndroidOptions {
+            proxy: true,
+            ..Default::default()
+        };
+        for kind in [LibraryKind::SingBox, LibraryKind::Xray] {
+            let config = plan(&profile, Routing::All, &options).unwrap();
+            assert!(config.config.expose().contains("127.0.0.1"));
+            assert!(config.config.expose().contains("1080"));
+            assert!(!tunnel.prepare(&profile, Routing::All, &options).unwrap());
+            assert_eq!(tunnel.begin(), None);
+            assert!(!tunnel.run(Some(7)));
+            assert!(tunnel.run(None));
+            LIBRARY.with(|lib| {
+                assert_eq!(lib.kind.load(SeqCst), kind as i32);
+                assert_eq!(lib.tun.load(SeqCst), -1);
+            });
+            tunnel.end(None);
+            options.disable_sing_box = true;
+        }
+        options.disable_xray = true;
+        assert_eq!(
+            tunnel.prepare(&profile, Routing::All, &options),
+            Err(Error::Engine(engines::Error::Unsupported))
+        );
+    }
+
+    #[test]
+    fn xray_device_uses_only_valid_package_names() {
+        let tunnel = tunnel("");
+        let profile = bydlo_core::import::parse_link("socks://example.org:1234").unwrap();
+        let mut options = AndroidOptions {
+            disable_sing_box: true,
+            excluded_apps: "com.example.one, org.example.two".into(),
+            ..Default::default()
+        };
+        assert!(
+            tunnel
+                .prepare(&profile, Routing::EXCEPT_RUSSIAN, &options)
+                .unwrap()
+        );
+        assert!(
+            tunnel
+                .begin()
+                .unwrap()
+                .ends_with("exclude com.example.one\nexclude org.example.two\n")
+        );
+        assert!(!tunnel.run(None));
+        assert!(tunnel.run(Some(7)));
+        assert_eq!(
+            LIBRARY.with(|lib| lib.kind.load(SeqCst)),
+            LibraryKind::Xray as i32
+        );
+        tunnel.end(None);
+        options.excluded_apps = "org.example.app\nroute 0.0.0.0 0".into();
+        assert_eq!(
+            tunnel.prepare(&profile, Routing::All, &options),
+            Err(Error::ExcludedApp)
+        );
+        assert_eq!(tunnel.begin(), None);
+    }
+
+    #[test]
+    fn wireguard_passes_only_interface_data_to_android() {
+        let text = "[Interface]\nPrivateKey=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nAddress=10.8.0.2/32\nDNS=1.1.1.1\n[Peer]\nPublicKey=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\nEndpoint=192.0.2.1:51820\nAllowedIPs=10.1.2.3/16\n";
+        let data = crate::import::amneziawg_import(text, None).unwrap();
+        let profile = &data.profiles[0];
+        let tunnel = tunnel("");
+        let mut options = AndroidOptions {
+            proxy: true,
+            ..Default::default()
+        };
+        assert!(tunnel.prepare(profile, Routing::All, &options).unwrap());
+        assert_eq!(
+            tunnel.begin().unwrap(),
+            "mtu 1280\naddress 10.8.0.2 32\nroute 10.1.0.0 16\ndns 1.1.1.1\n"
+        );
+        assert!(tunnel.run(Some(7)));
+        assert_eq!(
+            LIBRARY.with(|lib| lib.kind.load(SeqCst)),
+            LibraryKind::AmneziaWg as i32
+        );
+        tunnel.end(None);
+        options.disable_awg = true;
+        assert!(tunnel.prepare(profile, Routing::All, &options).is_err());
     }
 
     #[test]
@@ -336,8 +605,10 @@ mod tests {
         let config = bydlo_core::openvpn::parse(text).unwrap();
         let profile = config.into_profile(None).unwrap();
         let tunnel = tunnel("");
-        tunnel.prepare(&profile, Routing::All).unwrap();
-        assert!(tunnel.run(7));
+        tunnel
+            .prepare(&profile, Routing::All, &AndroidOptions::default())
+            .unwrap();
+        assert!(tunnel.run(Some(7)));
         assert!(matches!(tunnel.status(), Status::Connected { .. }));
         tunnel.end(None);
     }
@@ -346,13 +617,13 @@ mod tests {
     fn connects_once_and_ends() {
         let tunnel = tunnel("");
         assert_eq!(tunnel.begin(), None);
-        assert!(!tunnel.run(7));
+        assert!(!tunnel.run(Some(7)));
         prepare(&tunnel, LINK).unwrap();
         assert_eq!(tunnel.status(), Status::Connecting);
         let busy = Err(Error::Engine(engines::Error::Busy));
         assert_eq!(prepare(&tunnel, LINK), busy);
-        assert_eq!(tunnel.begin(), Some(generate::ANDROID_VPN));
-        assert!(tunnel.run(7));
+        assert_eq!(tunnel.begin(), Some(generate::ANDROID_VPN.to_owned()));
+        assert!(tunnel.run(Some(7)));
         assert!(matches!(tunnel.status(), Status::Connected { .. }));
         assert_eq!(tunnel.begin(), None);
         assert_eq!(prepare(&tunnel, LINK), busy);
@@ -374,7 +645,7 @@ mod tests {
         }
         LIBRARY.with(|l| l.code.store(3, SeqCst));
         prepare(&tunnel, LINK).unwrap();
-        assert!(!tunnel.run(7));
+        assert!(!tunnel.run(Some(7)));
         let failed = Status::Failed(engines::Error::Process.into());
         assert_eq!(tunnel.status(), failed);
     }
@@ -385,7 +656,7 @@ mod tests {
         prepare(&tunnel, LINK).unwrap();
         assert!(tunnel.cancel());
         assert_eq!(tunnel.status(), Status::Stopping);
-        assert!(!tunnel.run(7));
+        assert!(!tunnel.run(Some(7)));
         tunnel.end(None);
         assert_eq!(tunnel.status(), Status::Idle);
         assert!(!tunnel.cancel());
@@ -398,7 +669,7 @@ mod tests {
         let library = LIBRARY.with(Arc::clone);
         for crash in [true, false] {
             prepare(&tunnel, LINK).unwrap();
-            assert!(tunnel.run(7));
+            assert!(tunnel.run(Some(7)));
             std::thread::scope(|scope| {
                 let watcher = scope.spawn(|| tunnel.watch());
                 std::thread::sleep(Duration::from_millis(50));

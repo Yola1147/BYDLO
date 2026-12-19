@@ -66,6 +66,9 @@ class TunnelService : VpnService() {
         close()
         val tun = try {
             establish(settings)
+        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+            Native.end(Native.EXCLUDED_APP)
+            return finish(startId)
         } catch (e: RuntimeException) {
             null
         }
@@ -117,6 +120,7 @@ class TunnelService : VpnService() {
         for (line in settings.lines()) {
             val part = line.split(' ')
             when (part[0]) {
+                "exclude" -> if (part[1] != packageName) builder.addDisallowedApplication(part[1])
                 "mtu" -> builder.setMtu(part[1].toInt())
                 "address" -> builder.addAddress(part[1], part[2].toInt())
                 "dns" -> builder.addDnsServer(part[1])

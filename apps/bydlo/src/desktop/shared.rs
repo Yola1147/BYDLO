@@ -27,9 +27,6 @@ impl Desktop {
             self.set_notice(Notice::LanguageSwitchFailed);
             return false;
         }
-        if self.get_android() {
-            self.set_device_mode(true);
-        }
         self.set_storage_state(StorageState::Ready);
         self.set_notice(Notice::None);
         true
@@ -121,6 +118,15 @@ impl Desktop {
             bypass: self.get_except_ru(),
             system_proxy: self.get_system_proxy(),
             device_mode: self.get_device_mode(),
+            android: self
+                .get_android()
+                .then(|| bydlo_runtime::storage::AndroidOptions {
+                    proxy: !self.get_device_mode(),
+                    disable_sing_box: !self.get_sing_enabled(),
+                    disable_xray: !self.get_xray_enabled(),
+                    disable_awg: !self.get_awg_enabled(),
+                    excluded_apps: self.get_excluded_apps().to_string(),
+                }),
             ..Settings::default()
         }
     }
@@ -180,7 +186,16 @@ impl Desktop {
         self.set_retry(p.retry);
         self.set_except_ru(p.bypass);
         self.set_system_proxy(p.system_proxy);
-        self.set_device_mode(p.device_mode);
+        if self.get_android() {
+            let options = p.android.clone().unwrap_or_default();
+            self.set_device_mode(!options.proxy);
+            self.set_sing_enabled(!options.disable_sing_box);
+            self.set_xray_enabled(!options.disable_xray);
+            self.set_awg_enabled(!options.disable_awg);
+            self.set_excluded_apps(options.excluded_apps.into());
+        } else {
+            self.set_device_mode(p.device_mode);
+        }
         Ok(())
     }
 

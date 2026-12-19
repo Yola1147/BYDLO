@@ -48,6 +48,8 @@ export enum Notice {
     openvpn-rejected,
     driver-required,
     protocol-unsupported,
+    excluded-app,
+    engine-disabled,
     vpn-permission,
     awg-rejected,
     awg-missing,
@@ -335,11 +337,15 @@ export component Desktop inherits Window {
     in-out property <bool> except-ru;
     in-out property <bool> system-proxy;
     in-out property <bool> device-mode;
+    in-out property <bool> sing-enabled: true;
+    in-out property <bool> xray-enabled: true;
+    in-out property <bool> awg-enabled: true;
+    in-out property <string> excluded-apps;
     in property <bool> device-mode-available;
     // AmneziaWG and OpenVPN only run in device mode (Protocol::requires_device_mode).
     private property <bool> device-only: selected >= 0 && selected < profiles.length
         && (profiles[selected].protocol == "OpenVPN" || profiles[selected].protocol == "AmneziaWG");
-    out property <bool> device-active: android || device-only || (device-mode && device-mode-available);
+    out property <bool> device-active: device-only || (device-mode && device-mode-available);
     in property <bool> windows;
     /// The helper of an AppImage is installed from Settings (ADR-0004).
     in property <bool> appimage;
@@ -400,6 +406,7 @@ export component Desktop inherits Window {
     private property <bool> waiting: phase == Phase.connecting || phase == Phase.stopping;
     out property <bool> connection-error: notice == Notice.engine-missing || notice == Notice.safety-lock
         || notice == Notice.connection-failed || notice == Notice.proxy-recovery-required || notice == Notice.proxy-unsupported
+        || notice == Notice.excluded-app || notice == Notice.engine-disabled
         || notice == Notice.protocol-unsupported || notice == Notice.vpn-permission || notice == Notice.helper-required
         || notice == Notice.awg-missing || notice == Notice.openvpn-missing || notice == Notice.driver-required
         || notice == Notice.unsupported-options
@@ -562,6 +569,8 @@ export component Desktop inherits Window {
         if notice == Notice.driver-required { return @tr("Install the OpenVPN DCO driver in Settings first."); }
         if notice == Notice.awg-rejected { return @tr("Invalid or unsupported AmneziaWG configuration."); }
         if notice == Notice.awg-missing { return @tr("The AmneziaWG component is missing from the helper installation."); }
+        if notice == Notice.excluded-app { return @tr("Check the package names in Settings and make sure the excluded apps are installed."); }
+        if notice == Notice.engine-disabled { return @tr("Enable an engine for this profile in Settings → Advanced."); }
         if notice == Notice.protocol-unsupported { return @tr("This VPN protocol is not available on this platform yet."); }
         if notice == Notice.vpn-permission { return @tr("Allow BYDLO to set up a VPN connection."); }
         if notice == Notice.openvpn-missing { return root.openvpn-version != "" ? @tr("The OpenVPN component is missing from the helper installation.") : @tr("Install the openvpn package from your Linux distribution."); }
@@ -691,8 +700,7 @@ export component Desktop inherits Window {
                             y: -1px;
                             label: root.device-active ? @tr("Whole device") : @tr("Proxy");
                             ink: root.highlight; muted: root.muted;
-                            accessible-label: root.android ? @tr("Whole device")
-                                : root.device-only ? @tr("Mode: whole device (required by this protocol)")
+                            accessible-label: root.device-only ? @tr("Mode: whole device (required by this protocol)")
                                 : !root.device-mode-available ? @tr("Mode: proxy (whole device is not available on this platform)")
                                 : root.device-active ? @tr("Mode: whole device. Switch to proxy") : @tr("Mode: proxy. Switch to whole device");
                             enabled: root.phase == Phase.idle && !root.device-only && root.device-mode-available;
@@ -855,7 +863,7 @@ export component Desktop inherits Window {
                         }
                         // Reserved in every phase so nothing above it moves.
                         if root.wide : Text {
-                            text: root.mock ? @tr("Simulation · No traffic") : root.android ? "" : @tr("SOCKS · {}", root.local-proxy);
+                            text: root.mock ? @tr("Simulation · No traffic") : root.android && root.device-active ? "" : @tr("SOCKS · {}", root.local-proxy);
                             color: root.muted; font-size: 13px; height: 28px; vertical-alignment: center;
                             opacity: root.phase != Phase.idle ? 1 : 0;
                             animate opacity { duration: 180ms * Metrics.motion-scale; }
@@ -872,7 +880,7 @@ export component Desktop inherits Window {
                                 }
                             }
                             Text {
-                                text: root.mock ? @tr("Simulation · No traffic") : root.android ? "" : @tr("SOCKS · {}", root.local-proxy);
+                                text: root.mock ? @tr("Simulation · No traffic") : root.android && root.device-active ? "" : @tr("SOCKS · {}", root.local-proxy);
                                 color: root.muted; font-size: 13px; vertical-alignment: center;
                                 opacity: root.waiting && root.phase != Phase.idle ? 1 : 0;
                             }
@@ -1160,8 +1168,37 @@ export component Desktop inherits Window {
                         ink: root.ink; accent: root.accent-color; checked <=> root.except-ru; enabled: root.phase == Phase.idle;
                     }
                     if root.device-mode-available : SwitchRow {
-                        label: @tr("Default mode: whole device (helper)");
+                        label: root.android ? @tr("Whole device") : @tr("Default mode: whole device (helper)");
                         ink: root.ink; accent: root.accent-color; checked <=> root.device-mode; enabled: root.phase == Phase.idle;
+                    }
+                    if root.android : Text {
+                        text: @tr("WireGuard, AmneziaWG and OpenVPN always use the VPN interface. In proxy mode, configure apps to use 127.0.0.1:1080.");
+                        color: root.muted; wrap: word-wrap; font-size: 12px;
+                    }
+                    if root.android && root.expanded : VerticalLayout {
+                        spacing: 6px;
+                        SectionLabel { text: @tr("Components"); color: root.muted; }
+                        SwitchRow {
+                            label: @tr("sing-box (including OpenVPN)");
+                            ink: root.ink; accent: root.accent-color; checked <=> root.sing-enabled; enabled: root.phase == Phase.idle;
+                        }
+                        SwitchRow {
+                            label: @tr("Xray");
+                            ink: root.ink; accent: root.accent-color; checked <=> root.xray-enabled; enabled: root.phase == Phase.idle;
+                        }
+                        SwitchRow {
+                            label: @tr("AmneziaWG / WireGuard");
+                            ink: root.ink; accent: root.accent-color; checked <=> root.awg-enabled; enabled: root.phase == Phase.idle;
+                        }
+                        Text {
+                            text: @tr("Apps outside the VPN (comma-separated package names)");
+                            color: root.ink; wrap: word-wrap; font-size: 13px;
+                        }
+                        LineEdit {
+                            text <=> root.excluded-apps;
+                            placeholder-text: @tr("org.example.app, org.example.chat");
+                            enabled: root.phase == Phase.idle;
+                        }
                     }
                     if !root.android : Text {
                         text: root.device-mode-available

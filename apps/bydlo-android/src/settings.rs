@@ -19,8 +19,6 @@ pub(crate) fn bind(ui: &Desktop, store: Arc<Store>) -> Saver {
             if ui.show_settings(&settings).is_err() {
                 ui.set_notice(Notice::LanguageSwitchFailed);
             }
-            // The only mode on Android so far (#676).
-            ui.set_device_mode(true);
             Some(ui.prefs())
         }
         None => None,
@@ -83,21 +81,28 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::at(dir.path().to_owned()));
         let ui = Desktop::new().unwrap();
+        ui.set_android(true);
         let saver = bind(&ui, store.clone());
         assert!(ui.get_device_mode());
+        ui.set_device_mode(false);
+        ui.set_sing_enabled(false);
+        ui.set_excluded_apps("org.example.reader".into());
         ui.set_theme(2);
         ui.set_except_ru(true);
         ui.invoke_select_language(super::super::generated::Language::En);
         saver.finish(&ui);
         let saved = store.settings().unwrap();
-        assert!(saved.bypass && saved.device_mode);
+        assert!(saved.bypass && !saved.device_mode);
         assert_eq!(
             (saved.theme, saved.language),
             (Theme::Dark, Some(Language::En))
         );
         let ui = Desktop::new().unwrap();
+        ui.set_android(true);
         let _saver = bind(&ui, store);
         assert_eq!(ui.prefs(), saved);
+        assert!(!ui.get_sing_enabled() && ui.get_xray_enabled() && ui.get_awg_enabled());
+        assert_eq!(ui.get_excluded_apps(), "org.example.reader");
         // A valid backup is offered but never published before confirmation.
         let store = Arc::new(Store::at(dir.path().to_owned()));
         store.save_desktop(Settings::default()).unwrap();
@@ -121,6 +126,7 @@ pub(crate) mod tests {
         let future = br#"{"version":999,"state":{}}"#;
         std::fs::write(&path, future).unwrap();
         let ui = Desktop::new().unwrap();
+        ui.set_android(true);
         let saver = bind(&ui, store.clone());
         assert_eq!(
             ui.get_storage_state(),
@@ -135,6 +141,7 @@ pub(crate) mod tests {
         let file = damaged.path().join("state.json");
         std::fs::write(&file, b"bad").unwrap();
         let ui = Desktop::new().unwrap();
+        ui.set_android(true);
         bind(&ui, Arc::new(Store::at(damaged.path().to_owned()))).finish(&ui);
         assert_eq!(
             ui.get_storage_state(),

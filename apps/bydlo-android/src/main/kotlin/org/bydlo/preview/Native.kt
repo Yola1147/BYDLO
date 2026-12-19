@@ -10,6 +10,7 @@ object Native {
     const val USER = 0
     const val PERMISSION = 1
     const val INTERFACE = 2
+    const val EXCLUDED_APP = 3
 
     init {
         // NativeActivity has already loaded it; this makes the methods below visible.

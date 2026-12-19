@@ -79,6 +79,8 @@ fn window(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
     let ui = Desktop::new()?;
     let mock = policy.engine_mode() == EngineMode::Mock;
     ui.set_android(true);
+    ui.set_device_mode_available(true);
+    ui.set_local_proxy("127.0.0.1:1080".into());
     ui.global::<Metrics>().set_touch(true);
     ui.set_mock(mock);
     ui.set_safe(policy.is_safe_dev());
@@ -143,6 +145,7 @@ fn android_main(app: slint::android::AndroidApp) {
             _ => None,
         };
         let _ = ui.run();
+        bydlo_runtime::vpn::close_window();
         if let Some(settings) = settings {
             settings.finish(&ui);
         }

@@ -65,7 +65,8 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
         } else {
             Routing::All
         };
-        vpn::connect(&profiles.borrow(), index, routing);
+        let options = ui.prefs().android.unwrap_or_default();
+        vpn::connect(&profiles.borrow(), index, routing, &options);
         // Show the same failure again after another attempt.
         shown.set(None);
     });
@@ -86,11 +87,16 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
 
 fn notice(error: Error) -> Notice {
     match error {
+        Error::ExcludedApp => Notice::ExcludedApp,
         Error::Permission => Notice::VpnPermission,
         Error::Engine(engines::Error::Safety(_)) => Notice::SafetyLock,
         Error::Engine(engines::Error::Config(bydlo_runtime::import::ConfigError::Option)) => {
             Notice::UnsupportedOptions
         }
+        Error::Engine(engines::Error::Config(bydlo_runtime::import::ConfigError::PlainVless)) => {
+            Notice::XrayPlainVless
+        }
+        Error::Engine(engines::Error::Unsupported) => Notice::EngineDisabled,
         Error::Engine(engines::Error::Config(_)) => Notice::ProtocolUnsupported,
         Error::Engine(_) | Error::Interface => Notice::ConnectionFailed,
     }
@@ -141,6 +147,7 @@ extern "system" fn Java_org_bydlo_preview_Native_end<'l>(
     vpn::end(match reason {
         1 => Some(Error::Permission),
         2 => Some(Error::Interface),
+        3 => Some(Error::ExcludedApp),
         _ => None,
     });
 }
