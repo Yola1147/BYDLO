@@ -5,6 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
+        **English welcome.** Describe what happened, what you expected and how to reproduce it.
+        Include your OS, architecture, BYDLO version or commit and, for connections, the protocol, engine and mode.
+        The desktop diagnostic report is optional. Review it first. Never share credentials, server or subscription links.
+
         Спасибо за сообщение! **Не публикуйте** ссылки на свои серверы, ключи, пароли и подписки — ни в тексте, ни в логах.
   - type: textarea
     id: what
@@ -34,7 +38,7 @@ body:
     id: version
     attributes:
       label: Версия или коммит BYDLO
-      placeholder: v0.4.4 или a1b2c3d
+      placeholder: 0.9.0-beta.1 или a1b2c3d
     validations:
       required: true
   - type: dropdown
@@ -59,8 +63,8 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Диагностический отчёт
+      label: Диагностический отчёт (необязательно, только на ПК)
       description: |
-        На ПК откройте «Настройки» → «Диагностический отчёт» после воспроизведения ошибки.
+        На Android пропустите это поле. На ПК откройте «Настройки» → «Диагностический отчёт» после воспроизведения ошибки.
         Проверьте текст и нажмите «Скопировать отчёт». Не добавляйте ссылки, ключи или файлы конфигурации.
       render: text

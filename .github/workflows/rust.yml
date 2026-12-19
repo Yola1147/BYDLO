@@ -44,6 +44,9 @@ jobs:
           || '["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Markdown links and anchors
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-doc-links.py
       - name: Install Slint build dependencies
         if: runner.os == 'Linux'
         run: |

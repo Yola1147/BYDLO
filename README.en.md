@@ -1,4 +1,4 @@
-<p align="center"><a href="README.md">Русский</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="README.md">Русский</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <picture>
@@ -83,14 +83,15 @@ See [docs/BUILD.md](docs/BUILD.md) (in Russian) for details.
 - [Architecture decision records (ADRs)](docs/adr/README.md) (in Russian)
 - [Roadmap](docs/ROADMAP.md) (in Russian)
 - [Building](docs/BUILD.md) (in Russian) · [Testing](docs/TESTING.md) (in Russian) · [Compatibility](docs/COMPATIBILITY.md) (in Russian)
-- [Git and review](docs/GIT-WORKFLOW.md) (in Russian) · [Contributing](CONTRIBUTING.md) (in Russian)
+- [Git and review](docs/GIT-WORKFLOW.md) (in Russian) · [Contributing](CONTRIBUTING.en.md)
 - [Release history for 0.1–0.4](docs/RELEASE_NOTES.md) (in Russian)
 - [Third-party components and licenses](THIRD_PARTY_NOTICES.md) (in Russian)
 - [Instructions for AI agents](AGENTS.md)
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) (in Russian) for build instructions, network safety rules
+Issues and pull requests in English are welcome.
+Start with [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for build instructions, network safety rules
 and the issue → branch → pull request workflow. See [epic #538](https://github.com/endercodezz/BYDLO/issues/538) (in Russian) for 0.9 tasks.
 
 ## Support the project
