@@ -7,6 +7,7 @@ pub mod library;
 mod reconnect;
 pub use guardian::run_guardian;
 pub use reconnect::run_connection;
+pub(crate) use reconnect::run_tracked;
 #[cfg(test)]
 mod tests;
 
@@ -103,7 +104,7 @@ impl Connection<'_> {
             config: req.config,
         })
     }
-    fn prepare(&self) -> Result<Plan, Error> {
+    async fn prepare(&self) -> Result<Plan, Error> {
         let mut error = Error::Missing(Kind::SingBox);
         let choices = match self.selection {
             Some(selected) => vec![selected],
@@ -118,7 +119,19 @@ impl Connection<'_> {
                 continue;
             };
             // The bundled copy is checked against the lock file before its first start (ADR-0013).
-            let binary = match component.package().bundled(self.data, custom) {
+            let (component, result) = if let Some(path) = custom {
+                let result = component.package().resolve(self.data, Some(path));
+                (component, result)
+            } else {
+                let data = self.data.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    let result = component.package().bundled(&data, None);
+                    (component, result)
+                })
+                .await
+                .map_err(|_| Error::Process)?
+            };
+            let binary = match result {
                 Ok(binary) => binary,
                 Err(crate::components::Error::Integrity | crate::components::Error::Archive) => {
                     return Err(Error::Integrity(kind));
@@ -235,7 +248,7 @@ impl<R: Runner> Supervisor<R> {
             .map_err(|_| Error::StartTimeout)??;
             return self.supervise(child, None);
         }
-        let mut plan = connection.prepare()?;
+        let mut plan = connection.prepare().await?;
         let meter = self.streams.meter.clone();
         let counters = if meter.receiver_count() > 0 && matches!(plan.mode, Mode::Proxy(_)) {
             CounterClient::prepare(self.policy, plan.component.engine(), &mut plan.config).await

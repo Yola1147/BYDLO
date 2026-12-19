@@ -98,6 +98,7 @@ impl Vpn {
             self.log.clone(),
         );
         if self.session.is_some() {
+            ui.set_connection_lost(false);
             ui.set_phase(Phase::Connecting);
         }
     }
@@ -112,6 +113,12 @@ impl Vpn {
             self.diagnostics.collect(session);
             if let Ok(Err(error)) = &result {
                 self.diagnostics.failure(*error);
+            }
+            if !matches!(&result, Ok(Ok(()))) && session.take_disconnect() {
+                ui.set_connection_lost(true);
+                if !ui.get_mock() && !ui.get_safe() {
+                    desktop::notify_disconnect(ui.get_loss_message().to_string());
+                }
             }
             self.session = None;
             self.previous = None;
@@ -128,6 +135,7 @@ impl Vpn {
                 Ok(Err(Error::AmneziaWgMissing)) => Notice::AwgMissing,
                 Ok(Err(Error::OpenVpnMissing)) => Notice::OpenvpnMissing,
                 Ok(Err(Error::HelperRequired)) => Notice::HelperRequired,
+                Ok(Err(Error::Config(ConfigError::Option))) => Notice::UnsupportedOptions,
                 Ok(Err(Error::Config(ConfigError::PlainVless))) => Notice::XrayPlainVless,
                 Ok(Err(Error::Version)) => Notice::VersionMismatch,
                 _ => Notice::ConnectionFailed,

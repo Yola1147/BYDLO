@@ -46,13 +46,13 @@ reading or editing files stay allowed locally.
 
 Before any .NET / NuGet / Python / Cargo command that is still allowed, load `scripts/env.ps1` or
 `scripts/env.sh`. Keep `BYDLO_SAFE_DEV=1` throughout agent work. Workflows that run the UI or flows use
-`--mock` (or `BYDLO_MOCK=1`); never rely on a saved preference.
+`--mock` (or `BYDLO_MOCK=1`).
 Never execute the user commands that clear the safety flags as part of agent verification.
 
 ### Manual user launch
 
 Real connectivity is verified only by the maintainer, manually, following `docs/TESTING.md`: no `env.*`,
-no `--mock`, no `BYDLO_MOCK=1` or `BYDLO_SAFE_DEV=1`, and the saved Mock Mode preference off.
+no `--mock`, no `BYDLO_MOCK=1` or `BYDLO_SAFE_DEV=1`.
 Fresh settings default to real engines. `BYDLO_DATA_DIR` selects the data directory.
 Do not weaken the safety policy or force mock in normal entry points to reconcile these workflows.
 
@@ -61,7 +61,7 @@ Safety mechanisms in the code base (keep them working):
 - `BYDLO_SAFE_DEV=1` (set by `scripts/env.sh` / `scripts/env.ps1`, `.claude/settings.json` and CI) makes
   `bydlo_runtime::safety::SafetyPolicy` refuse every real engine start and privileged operation.
   Every such code path calls `SafetyPolicy::ensure_allowed` first.
-- **Mock Mode** (`--mock` flag, `BYDLO_MOCK=1`, or the saved preference) replaces every engine with the
+- **Mock Mode** (`--mock` flag or `BYDLO_MOCK=1`) replaces every engine with the
   mock engine and also refuses real starts. Use it for every UI / flow test. Mock Mode is a *test tool*,
   never a feature claim.
 - Tests use fake process runners, fake HTTP transports and in-memory OS services. Tests must never spawn engines,

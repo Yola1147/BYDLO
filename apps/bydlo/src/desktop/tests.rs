@@ -180,6 +180,10 @@ fn mock_desktop_session() {
         "01:02:03 UTC · Latency · example.org"
     );
     assert_eq!(ui.menu().labels, ["Open", "Connect", "Quit"]);
+    ui.set_connection_lost(true);
+    assert_eq!(ui.menu().tooltip, "BYDLO · VPN connection lost.");
+    ui.set_connection_lost(false);
+    assert_eq!(ui.menu().tooltip, "BYDLO · Disconnected");
     ui.invoke_select_language(Language::Ru);
     assert_eq!(ui.get_status(), "Отключено");
     assert_eq!(ui.prefs().language, Some(AppLanguage::Ru));
@@ -327,7 +331,7 @@ fn mock_desktop_session() {
         ("invalid", Notice::InvalidSubscription, 3),
         (
             "socks://example.com:1080#Test\ninvalid\nsocks://example.org:1234#Other",
-            Notice::EntriesSkipped,
+            Notice::ImportReport,
             4,
         ),
     ] {
@@ -346,6 +350,10 @@ fn mock_desktop_session() {
         assert_eq!(vpn.profiles.labels().len(), count);
         assert_eq!(ui.get_notice(), notice);
         assert_eq!(vpn.session.as_ref().unwrap().task.id(), session);
+        if notice == Notice::ImportReport {
+            assert_eq!(ui.get_import_invalid(), 1);
+            assert_eq!(ui.get_import_duplicates(), 1);
+        }
         if notice == Notice::ProfilesAdded {
             snapshot(&ui, 26, 820., 580.);
         }

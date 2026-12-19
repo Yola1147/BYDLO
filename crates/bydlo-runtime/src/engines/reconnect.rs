@@ -4,11 +4,22 @@ use super::*;
 /// Only unexpected exits consume the retry budget. Never retry a failed
 /// cleanup, a safety refusal, or a configuration error.
 pub async fn run_connection(
+    engine: impl Engine,
+    connection: &Connection<'_>,
+    retries: u8,
+    delay: Duration,
+    shutdown: oneshot::Receiver<()>,
+) -> Result<(), Error> {
+    run_tracked(engine, connection, retries, delay, shutdown, None).await
+}
+
+pub(crate) async fn run_tracked(
     mut engine: impl Engine,
     connection: &Connection<'_>,
     retries: u8,
     delay: Duration,
     mut shutdown: oneshot::Receiver<()>,
+    mut first_start: Option<oneshot::Sender<()>>,
 ) -> Result<(), Error> {
     let mut state = engine.state();
     for attempt in 0..=retries {
@@ -28,6 +39,10 @@ pub async fn run_connection(
             return engine.stop().await;
         };
         result?;
+        // A short-lived connection can start and fail between two UI polls.
+        if let Some(tx) = first_start.take() {
+            let _ = tx.send(());
+        }
         let terminal = tokio::select! {
             biased;
             _ = &mut shutdown => None,

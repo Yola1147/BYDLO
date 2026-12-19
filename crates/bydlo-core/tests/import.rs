@@ -22,7 +22,7 @@ fn examples(port: u16) -> Vec<String> {
             "ss://{}@example.com:{port}",
             URL_SAFE_NO_PAD.encode("aes-256-gcm:p:ss")
         ),
-        format!("hysteria2://pass@example.com:{port}?obfs-password=fake-key"),
+        format!("hysteria2://pass@example.com:{port}?alpn=h3"),
         format!("hy2://pass@example.com:{port}"),
         format!("tuic://{ID}:p%3Ass@example.com:{port}"),
     ]
@@ -61,6 +61,19 @@ fn profiles_and_credentials() -> Result<(), E> {
     assert_eq!(uuid.expose().to_string(), ID);
     assert_eq!(password.expose(), "p:ss");
     Ok(())
+}
+
+#[test]
+fn unsupported_options_are_reported_without_disclosing_the_input() {
+    let bad = "hysteria2://pass@example.com:443?obfs-password=fake-key";
+    let mixed = format!("{bad}\n\nsocks://example.org:1080");
+    for input in [mixed.clone(), STANDARD.encode(&mixed)] {
+        let result = parse_subscription(&input).unwrap();
+        assert_eq!(result.profiles.len(), 1);
+        assert_eq!(result.skipped[0].number, 1);
+        assert_eq!(result.skipped[0].error, E::UnsupportedOptions);
+        assert!(!format!("{:?}", result.skipped).contains("fake-key"));
+    }
 }
 
 #[test]

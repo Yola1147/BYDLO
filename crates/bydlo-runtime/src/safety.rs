@@ -2,7 +2,7 @@
 //! changing system networking on a developer machine or in CI.
 //!
 //! * `BYDLO_SAFE_DEV=1` refuses every real engine start and every privileged operation.
-//! * Mock Mode (`--mock` or `BYDLO_MOCK=1`, or the saved preference) replaces every engine with
+//! * Mock Mode (`--mock` or `BYDLO_MOCK=1`) replaces every engine with
 //!   the mock engine; a real start attempted in Mock Mode is a bug and is refused as well.
 //!
 //! Every code path that starts an engine or asks the helper for a privileged operation calls
@@ -115,16 +115,6 @@ impl SafetyPolicy {
         let mock = is_truthy(env(MOCK_VAR).as_deref())
             || args.into_iter().any(|arg| arg.as_ref() == MOCK_FLAG);
         Self { safe_dev, mock }
-    }
-
-    /// Applies the saved Mock Mode preference. It can turn Mock Mode on, never off: a session
-    /// forced into Mock Mode by the flag or the environment stays there.
-    #[must_use]
-    pub fn with_saved_mock(self, saved_mock: bool) -> Self {
-        Self {
-            mock: self.mock || saved_mock,
-            ..self
-        }
     }
 
     /// True when the development safety lock is active.
@@ -289,21 +279,14 @@ mod tests {
     }
 
     #[test]
-    fn saved_preference_cannot_disable_forced_mock() {
-        let forced = policy(&[], &[MOCK_FLAG]);
-        assert_eq!(
-            forced.with_saved_mock(false).engine_mode(),
-            EngineMode::Mock
-        );
-        assert_eq!(
-            policy(&[], &[]).with_saved_mock(true).engine_mode(),
-            EngineMode::Mock
-        );
+    fn mock_flag_overrides_disabled_environment_value() {
+        let p = policy(&[(MOCK_VAR, "0")], &[MOCK_FLAG]);
+        assert_eq!(p.engine_mode(), EngineMode::Mock);
     }
 
     #[test]
     fn safe_dev_lock_wins_over_mock_reason() {
-        let p = policy(&[(SAFE_DEV_VAR, "1")], &[MOCK_FLAG]).with_saved_mock(false);
+        let p = policy(&[(SAFE_DEV_VAR, "1")], &[MOCK_FLAG]);
         assert_eq!(
             p.ensure_allowed(GuardedAction::StartEngine)
                 .unwrap_err()

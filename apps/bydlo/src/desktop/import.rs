@@ -6,7 +6,60 @@ use bydlo_runtime::{
     storage::Store,
 };
 use slint::ComponentHandle;
-use std::{cell::RefCell, io::Read, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    io::Read,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
+
+enum DropKind {
+    Transfer,
+    Image,
+    Text,
+}
+
+fn drop_kind(path: &Path) -> DropKind {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    match ext.to_ascii_lowercase().as_str() {
+        "bydlo" => DropKind::Transfer,
+        "png" | "jpg" | "jpeg" => DropKind::Image,
+        _ => DropKind::Text,
+    }
+}
+
+pub(super) fn bind_drops(
+    ui: &Desktop,
+    state: Rc<RefCell<Vpn>>,
+    store: Arc<Store>,
+    transfer: impl Fn(&Desktop, PathBuf) + 'static,
+) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |_, event| {
+        let WindowEvent::DroppedFile(path) = event else {
+            return EventResult::Propagate;
+        };
+        if let Some(ui) = weak.upgrade().filter(|ui| ui.get_can_drop_file()) {
+            match drop_kind(path) {
+                DropKind::Transfer if ui.get_transfer_available() => transfer(&ui, path.clone()),
+                DropKind::Transfer => ui.set_notice(Notice::TransferDisabled),
+                kind => update_profiles(
+                    &ui,
+                    state.clone(),
+                    store.clone(),
+                    Some(Import::File(path.clone(), matches!(kind, DropKind::Image))),
+                ),
+            }
+        }
+        EventResult::PreventDefault
+    });
+}
 
 pub(super) fn bind(
     ui: &Desktop,
@@ -20,7 +73,10 @@ pub(super) fn bind(
         )?)?;
         ui.show_profiles(&state.profiles, 0);
     }
-    if !ui.get_mock() && !ui.get_safe() {
+    if !ui.get_mock()
+        && !ui.get_safe()
+        && ui.get_storage_state() == super::generated::StorageState::Ready
+    {
         update_profiles(ui, state.clone(), store.clone(), None);
     }
 
@@ -62,6 +118,7 @@ impl Desktop {
         self.set_loading(false);
         let notice = match result {
             Ok(update) => {
+                self.show_import_report(&update.report);
                 self.show_profiles(&update.profiles, update.index);
                 vpn.profiles = update.profiles;
                 update.notice
@@ -112,6 +169,11 @@ impl Import {
 
     /// Read text sources once and recognize tunnel files before link parsing.
     fn resolve(self) -> Result<Step, Notice> {
+        let invalid = if matches!(&self, Self::File(..)) {
+            Notice::InvalidFile
+        } else {
+            Notice::InvalidSubscription
+        };
         let (text, name) = match self {
             Self::Clipboard(text) => (text, None),
             Self::File(path, false) => {
@@ -122,7 +184,7 @@ impl Import {
                 if bytes.len() > IMPORT_BYTES {
                     return Err(Notice::ReadFailed);
                 }
-                let text = String::from_utf8(bytes).map_err(|_| Notice::InvalidSubscription)?;
+                let text = String::from_utf8(bytes).map_err(|_| invalid)?;
                 let name = path
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned());
@@ -133,8 +195,9 @@ impl Import {
         match import::parse_text(&text, name) {
             Ok(Parsed::Ready(data)) => Ok(Step::Import(Self::Ready(data))),
             Ok(Parsed::Login(config, name)) => Ok(Step::Login((config, name))),
-            Err(import::Error::Links) => Err(Notice::InvalidSubscription),
+            Err(import::Error::Links) => Err(invalid),
             Err(import::Error::AmneziaWg) => Err(Notice::AwgRejected),
+            Err(import::Error::UnsupportedOptions) => Err(Notice::UnsupportedOptions),
             Err(import::Error::OpenVpn) => Err(Notice::OpenvpnRejected),
         }
     }
@@ -153,13 +216,20 @@ impl Import {
                 if bytes.len() > IMPORT_BYTES {
                     return Err(Notice::ReadFailed);
                 }
-                desktop::parse_qr_image(&bytes).map_err(|_| Notice::InvalidQr)
+                desktop::parse_qr_image(&bytes).map_err(|e| {
+                    if import::unsupported_options(&e) {
+                        Notice::UnsupportedOptions
+                    } else {
+                        Notice::InvalidQr
+                    }
+                })
             }
         }
     }
 }
 
 pub(super) struct ProfileUpdate {
+    report: import::ImportReport,
     profiles: Profiles,
     index: usize,
     notice: Notice,
@@ -174,14 +244,15 @@ impl ProfileUpdate {
     ) -> Result<Self, Notice> {
         let data = source.parse()?;
         let added = import::add(profiles, store, data, active).map_err(profile_error)?;
-        let notice = if added.skipped {
-            Notice::EntriesSkipped
+        let notice = if added.report != import::ImportReport::default() {
+            Notice::ImportReport
         } else if active.is_some() {
             Notice::ProfilesAdded
         } else {
             Notice::None
         };
         Ok(Self {
+            report: added.report,
             profiles: added.profiles,
             index: added.index,
             notice,
@@ -221,6 +292,7 @@ pub(super) fn update_profiles(
             Profiles::load(&store)
                 .map(|profiles| {
                     Ok(ProfileUpdate {
+                        report: Default::default(),
                         profiles,
                         index: 0,
                         notice: Notice::None,
@@ -254,7 +326,30 @@ pub(super) fn update_profiles(
 mod tests {
     use super::*;
     #[test]
+    fn drops_route_transfers_and_images_before_text_parsing() {
+        assert!(matches!(
+            drop_kind(Path::new("backup.BYDLO")),
+            DropKind::Transfer
+        ));
+        for file in ["code.JPG", "code.jpeg", "code.png"] {
+            assert!(matches!(drop_kind(Path::new(file)), DropKind::Image));
+        }
+        for file in ["office.ovpn", "home.conf", "list", "backup.bydlo.txt"] {
+            assert!(matches!(drop_kind(Path::new(file)), DropKind::Text));
+        }
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(matches!(
+            Import::File(file, false).parse(),
+            Err(Notice::InvalidFile)
+        ));
+    }
+
+    #[test]
     fn import_errors_do_not_require_native_dialogs() {
+        assert!(matches!(
+            Import::Clipboard("trojan://fake@example.org:443?allowInsecure=1".into()).parse(),
+            Err(Notice::UnsupportedOptions)
+        ));
         assert!(matches!(
             Import::Clipboard("bad".into()).parse(),
             Err(Notice::InvalidSubscription)
@@ -271,6 +366,38 @@ mod tests {
             .parse(),
             Err(Notice::InvalidQr)
         ));
+    }
+
+    #[test]
+    fn clash_and_wireguard_use_the_same_file_and_clipboard_pipeline() {
+        let dir = std::env::temp_dir().join(format!("bydlo-formats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let yaml = r#"proxies:
+  - {type: trojan, name: Work, server: example.org, port: 443, password: fake, udp: true}
+  - {type: unknown, password: private}
+rules: []
+"#;
+        let key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+        let link =
+            format!("wireguard://{key}@example.org:51820?address=10.0.0.2%2F32&publickey={key}");
+        for (name, text) in [("list.yaml", yaml), ("tunnel.txt", link.as_str())] {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            for source in [Import::Clipboard(text.into()), Import::File(path, false)] {
+                let update =
+                    ProfileUpdate::prepare(Profiles::default(), None, source, None).unwrap();
+                assert_eq!(update.profiles.labels().len(), 1);
+                if name == "list.yaml" {
+                    assert_eq!(update.notice, Notice::ImportReport);
+                    assert_eq!(update.report.invalid, 1);
+                    assert_eq!(update.report.ignored_options, 1);
+                    assert!(update.report.extra_sections);
+                } else {
+                    assert_eq!(update.profiles.labels().next().unwrap().1, "AmneziaWG");
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

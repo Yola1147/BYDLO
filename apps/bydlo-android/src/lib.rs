@@ -42,18 +42,28 @@ fn storage(
     slint::Timer,
 )> {
     use bydlo_runtime::profiles::Profiles;
-    let profiles = match Profiles::load(&store) {
-        Ok(profiles) => profiles,
-        Err(_) => {
-            ui.set_notice(Notice::ProfileStorageFailed);
-            return None;
+    let ready = ui.get_storage_state() == generated::StorageState::Ready;
+    let profiles = if !ready {
+        Profiles::default()
+    } else {
+        match Profiles::load(&store) {
+            Ok(profiles) => profiles,
+            Err(_) => {
+                ui.set_notice(Notice::ProfileStorageFailed);
+                return None;
+            }
         }
     };
     if profiles.labels().next().is_some() {
         ui.show_profiles(&profiles, 0);
     }
     let profiles = std::rc::Rc::new(RefCell::new(profiles));
+    let restored = profiles.clone();
+    ui.bind_restore(store.clone(), move |profiles| {
+        *restored.borrow_mut() = profiles
+    });
     let timer = transfer::bind(ui, store, profiles.clone(), documents);
+    ui.set_transfer_available(ready);
     Some((profiles, timer))
 }
 

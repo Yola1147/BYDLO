@@ -122,6 +122,42 @@ proptest! {
 }
 
 #[test]
+fn explicit_link_defaults_match_omitted_options() {
+    let prefix = "vless://12345678-1234-4123-8123-123456789abc@example.org:443?type=tcp&";
+    for (security, option) in [
+        ("security=reality&pbk=sample", "spx=%2F"),
+        ("security=tls", "headerType=none"),
+        ("security=tls", "allowInsecure=0"),
+        ("security=tls", "insecure=0"),
+        ("security=tls", "pbk=&fp=&alpn=&path="),
+    ] {
+        let base = parse_link(&format!("{prefix}{security}")).unwrap();
+        let explicit = parse_link(&format!("{prefix}{security}&{option}")).unwrap();
+        for engine in [Engine::SingBox, Engine::Xray] {
+            let expected = generate(engine, &base, Mode::Tun, Routing::All).unwrap();
+            let actual = generate(engine, &explicit, Mode::Tun, Routing::All).unwrap();
+            assert!(actual.expose() == expected.expose(), "{option}");
+        }
+    }
+    for option in [
+        "allowInsecure=1",
+        "insecure=1",
+        "headerType=http",
+        "unknown=",
+        "spx=%2F",
+        "path=%2Fa",
+    ] {
+        let input = parse_link(&format!("{prefix}security=tls&{option}")).unwrap();
+        for engine in [Engine::SingBox, Engine::Xray] {
+            assert!(matches!(
+                generate(engine, &input, Mode::Tun, Routing::All),
+                Err(Error::Option)
+            ));
+        }
+    }
+}
+
+#[test]
 fn no_silent_downgrade_or_disclosure() {
     assert!(parse_link("https://example.org:443?security=none").is_err());
     let input =
