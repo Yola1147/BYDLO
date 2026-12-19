@@ -11,7 +11,8 @@ use bydlo_core::{
     tunnel_import::{Invalid, WireGuard, wireguard, wireguard_link},
 };
 pub use bydlo_core::{
-    import::{Subscription, parse_qr_image, parse_subscription},
+    generate::Error as ConfigError,
+    import::{ImportError, Subscription, parse_qr_image, parse_subscription},
     openvpn,
 };
 use thiserror::Error;
@@ -20,6 +21,8 @@ use thiserror::Error;
 pub enum Error {
     #[error("no supported links or subscription")]
     Links,
+    #[error("unsupported profile options")]
+    UnsupportedOptions,
     #[error("invalid or unsupported AmneziaWG configuration")]
     AmneziaWg,
     #[error("OpenVPN file refused")]
@@ -31,6 +34,11 @@ pub enum Parsed {
     Ready(Subscription),
     /// An OpenVPN file that still needs a login, with its profile name.
     Login(Box<openvpn::Config>, Option<String>),
+}
+
+pub fn unsupported_options(error: &ImportError) -> bool {
+    matches!(error, ImportError::UnsupportedOptions)
+        || matches!(error, ImportError::Line { source, .. } if **source == ImportError::UnsupportedOptions)
 }
 
 /// Recognize tunnel files before link parsing. `name` is the file name without extension.
@@ -72,7 +80,13 @@ pub fn parse_text(text: &str, name: Option<String>) -> Result<Parsed, Error> {
     if !is_openvpn(config) {
         return parse_subscription(text)
             .map(Parsed::Ready)
-            .map_err(|_| Error::Links);
+            .map_err(|error| {
+                if unsupported_options(&error) {
+                    Error::UnsupportedOptions
+                } else {
+                    Error::Links
+                }
+            });
     }
     let config = openvpn::parse(config).map_err(|_| Error::OpenVpn)?;
     if config.needs_credentials() {

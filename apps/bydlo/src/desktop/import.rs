@@ -6,7 +6,60 @@ use bydlo_runtime::{
     storage::Store,
 };
 use slint::ComponentHandle;
-use std::{cell::RefCell, io::Read, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    io::Read,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
+
+enum DropKind {
+    Transfer,
+    Image,
+    Text,
+}
+
+fn drop_kind(path: &Path) -> DropKind {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    match ext.to_ascii_lowercase().as_str() {
+        "bydlo" => DropKind::Transfer,
+        "png" | "jpg" | "jpeg" => DropKind::Image,
+        _ => DropKind::Text,
+    }
+}
+
+pub(super) fn bind_drops(
+    ui: &Desktop,
+    state: Rc<RefCell<Vpn>>,
+    store: Arc<Store>,
+    transfer: impl Fn(&Desktop, PathBuf) + 'static,
+) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |_, event| {
+        let WindowEvent::DroppedFile(path) = event else {
+            return EventResult::Propagate;
+        };
+        if let Some(ui) = weak.upgrade().filter(|ui| ui.get_can_drop_file()) {
+            match drop_kind(path) {
+                DropKind::Transfer if ui.get_transfer_available() => transfer(&ui, path.clone()),
+                DropKind::Transfer => ui.set_notice(Notice::TransferDisabled),
+                kind => update_profiles(
+                    &ui,
+                    state.clone(),
+                    store.clone(),
+                    Some(Import::File(path.clone(), matches!(kind, DropKind::Image))),
+                ),
+            }
+        }
+        EventResult::PreventDefault
+    });
+}
 
 pub(super) fn bind(
     ui: &Desktop,
@@ -20,7 +73,10 @@ pub(super) fn bind(
         )?)?;
         ui.show_profiles(&state.profiles, 0);
     }
-    if !ui.get_mock() && !ui.get_safe() {
+    if !ui.get_mock()
+        && !ui.get_safe()
+        && ui.get_storage_state() == super::generated::StorageState::Ready
+    {
         update_profiles(ui, state.clone(), store.clone(), None);
     }
 
@@ -113,6 +169,11 @@ impl Import {
 
     /// Read text sources once and recognize tunnel files before link parsing.
     fn resolve(self) -> Result<Step, Notice> {
+        let invalid = if matches!(&self, Self::File(..)) {
+            Notice::InvalidFile
+        } else {
+            Notice::InvalidSubscription
+        };
         let (text, name) = match self {
             Self::Clipboard(text) => (text, None),
             Self::File(path, false) => {
@@ -123,7 +184,7 @@ impl Import {
                 if bytes.len() > IMPORT_BYTES {
                     return Err(Notice::ReadFailed);
                 }
-                let text = String::from_utf8(bytes).map_err(|_| Notice::InvalidSubscription)?;
+                let text = String::from_utf8(bytes).map_err(|_| invalid)?;
                 let name = path
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned());
@@ -134,8 +195,9 @@ impl Import {
         match import::parse_text(&text, name) {
             Ok(Parsed::Ready(data)) => Ok(Step::Import(Self::Ready(data))),
             Ok(Parsed::Login(config, name)) => Ok(Step::Login((config, name))),
-            Err(import::Error::Links) => Err(Notice::InvalidSubscription),
+            Err(import::Error::Links) => Err(invalid),
             Err(import::Error::AmneziaWg) => Err(Notice::AwgRejected),
+            Err(import::Error::UnsupportedOptions) => Err(Notice::UnsupportedOptions),
             Err(import::Error::OpenVpn) => Err(Notice::OpenvpnRejected),
         }
     }
@@ -154,7 +216,13 @@ impl Import {
                 if bytes.len() > IMPORT_BYTES {
                     return Err(Notice::ReadFailed);
                 }
-                desktop::parse_qr_image(&bytes).map_err(|_| Notice::InvalidQr)
+                desktop::parse_qr_image(&bytes).map_err(|e| {
+                    if import::unsupported_options(&e) {
+                        Notice::UnsupportedOptions
+                    } else {
+                        Notice::InvalidQr
+                    }
+                })
             }
         }
     }
@@ -258,7 +326,30 @@ pub(super) fn update_profiles(
 mod tests {
     use super::*;
     #[test]
+    fn drops_route_transfers_and_images_before_text_parsing() {
+        assert!(matches!(
+            drop_kind(Path::new("backup.BYDLO")),
+            DropKind::Transfer
+        ));
+        for file in ["code.JPG", "code.jpeg", "code.png"] {
+            assert!(matches!(drop_kind(Path::new(file)), DropKind::Image));
+        }
+        for file in ["office.ovpn", "home.conf", "list", "backup.bydlo.txt"] {
+            assert!(matches!(drop_kind(Path::new(file)), DropKind::Text));
+        }
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(matches!(
+            Import::File(file, false).parse(),
+            Err(Notice::InvalidFile)
+        ));
+    }
+
+    #[test]
     fn import_errors_do_not_require_native_dialogs() {
+        assert!(matches!(
+            Import::Clipboard("trojan://fake@example.org:443?allowInsecure=1".into()).parse(),
+            Err(Notice::UnsupportedOptions)
+        ));
         assert!(matches!(
             Import::Clipboard("bad".into()).parse(),
             Err(Notice::InvalidSubscription)

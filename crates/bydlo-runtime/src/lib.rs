@@ -29,6 +29,7 @@ pub mod profiles;
 #[cfg(not(target_os = "android"))]
 pub mod recovery;
 pub mod storage;
+pub mod theme;
 pub mod transfer;
 pub mod vault;
 #[cfg(any(target_os = "android", test))]

@@ -149,7 +149,13 @@ fn parse(opened: Opened) -> Result<Parsed, Notice> {
     if opened.kind == Kind::Image {
         return import::parse_qr_image(&bytes)
             .map(Parsed::Ready)
-            .map_err(|_| Notice::InvalidQr);
+            .map_err(|e| {
+                if import::unsupported_options(&e) {
+                    Notice::UnsupportedOptions
+                } else {
+                    Notice::InvalidQr
+                }
+            });
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| Notice::InvalidSubscription)?;
     let name = opened.name.and_then(|name| {
@@ -157,6 +163,7 @@ fn parse(opened: Opened) -> Result<Parsed, Notice> {
         Some(stem.to_string_lossy().into_owned())
     });
     import::parse_text(text, name).map_err(|error| match error {
+        Error::UnsupportedOptions => Notice::UnsupportedOptions,
         Error::Links => Notice::InvalidSubscription,
         Error::AmneziaWg => Notice::AwgRejected,
         Error::OpenVpn => Notice::OpenvpnRejected,

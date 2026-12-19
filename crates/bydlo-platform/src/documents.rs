@@ -10,6 +10,7 @@ pub enum Kind {
     Config = 0,
     Image = 1,
     Transfer = 2,
+    Theme = 3,
 }
 
 /// Content of a file or the clipboard.
@@ -59,6 +60,7 @@ pub fn decode(reply: &[u8]) -> Option<Event> {
                     0 => Kind::Config,
                     1 => Kind::Image,
                     2 => Kind::Transfer,
+                    3 => Kind::Theme,
                     _ => return None,
                 },
                 shared: shared != 0,
@@ -75,7 +77,7 @@ pub fn decode(reply: &[u8]) -> Option<Event> {
 }
 
 #[cfg(target_os = "android")]
-pub use bridge::{open, paste, save, share, take};
+pub use bridge::{open, paste, save, save_theme, share, take};
 
 #[cfg(target_os = "android")]
 mod bridge {
@@ -94,6 +96,9 @@ mod bridge {
     /// Ask where to save `bytes` as `profiles.bydlo`. The result arrives through [`take`].
     pub fn save(bytes: &[u8]) -> Result<(), Unavailable> {
         crate::android::call(jni_str!("saveTransfer"), bytes).map(drop)
+    }
+    pub fn save_theme(bytes: &[u8]) -> Result<(), Unavailable> {
+        crate::android::call(jni_str!("saveTheme"), bytes).map(drop)
     }
     /// Offer `bytes` as `profiles.bydlo` to other apps through the share sheet.
     pub fn share(bytes: &[u8]) -> Result<(), Unavailable> {
@@ -132,7 +137,8 @@ mod tests {
             decode(&[1, 2, 0, 0, 9]),
             opened(Kind::Transfer, false, None, &[9])
         );
-        for damaged in [&[1][..], &[1, 0], &[1, 0, 0], &[1, 0, 0, 65], &[1, 3, 0, 0]] {
+        assert_eq!(decode(&[1, 3, 0, 0]), opened(Kind::Theme, false, None, &[]));
+        for damaged in [&[1][..], &[1, 0], &[1, 0, 0], &[1, 0, 0, 65], &[1, 4, 0, 0]] {
             assert_eq!(decode(damaged), None);
         }
         assert_eq!(decode(&[2]), Some(Event::Saved));

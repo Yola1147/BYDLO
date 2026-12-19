@@ -48,7 +48,7 @@ pub enum RequestError {
     Failed,
 }
 pub trait Transport {
-    fn get(&mut self, url: &Url) -> Result<Vec<u8>, RequestError>;
+    fn get(&mut self, url: &Url, limit: usize) -> Result<Vec<u8>, RequestError>;
 }
 
 #[allow(missing_debug_implementations)] // A transport may retain authenticated URLs.
@@ -126,6 +126,7 @@ impl<T: Transport> Client<T> {
         trigger: Trigger,
         settings: &Settings,
         address: &str,
+        limit: usize,
     ) -> Result<Secret<Vec<u8>>, RequestError> {
         let purpose = match trigger {
             Trigger::User(p) => p,
@@ -141,7 +142,7 @@ impl<T: Transport> Client<T> {
         }
         url.set_fragment(None);
         self.record(purpose, &url)?;
-        self.transport.get(&url).map(Secret::new)
+        self.transport.get(&url, limit).map(Secret::new)
     }
     fn record(&mut self, purpose: Purpose, url: &Url) -> Result<(), RequestError> {
         self.journal
@@ -169,7 +170,7 @@ impl Client<Https> {
 }
 impl Transport for Https {
     /// Redirects are never followed: a 3xx response is a failure.
-    fn get(&mut self, url: &Url) -> Result<Vec<u8>, RequestError> {
+    fn get(&mut self, url: &Url, limit: usize) -> Result<Vec<u8>, RequestError> {
         let response = self
             .0
             .get(url.clone())
@@ -179,25 +180,43 @@ impl Transport for Https {
         if !response.status().is_success() {
             return Err(RequestError::Failed);
         }
-        const LIMIT: usize = 128 * 1024 * 1024;
-        // Read one extra byte to reject oversized bodies even without Content-Length.
-        let mut bytes = Vec::new();
-        response
-            .take(LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| RequestError::Failed)?;
-        if bytes.len() > LIMIT {
-            return Err(RequestError::Failed);
-        }
-        Ok(bytes)
+        read_body(response, limit)
     }
 }
 
-/// All prototype requests remain in memory.
+fn read_body(response: impl Read, limit: usize) -> Result<Vec<u8>, RequestError> {
+    // Read one extra byte to reject oversized bodies even without Content-Length.
+    let mut bytes = Vec::new();
+    response
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| RequestError::Failed)?;
+    if bytes.len() > limit {
+        return Err(RequestError::Failed);
+    }
+    Ok(bytes)
+}
+
+/// In-memory transport for tests and Mock Mode.
 #[derive(Debug)]
 pub struct MockTransport;
 impl Transport for MockTransport {
-    fn get(&mut self, _: &Url) -> Result<Vec<u8>, RequestError> {
+    fn get(&mut self, _: &Url, _: usize) -> Result<Vec<u8>, RequestError> {
         Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_stops_at_first_excess_byte() {
+        const LIMIT: usize = 64 * 1024;
+        let body = vec![0; LIMIT];
+        assert_eq!(read_body(body.as_slice(), LIMIT).unwrap(), body);
+        let mut stream = std::io::repeat(0).take(4 * LIMIT as u64);
+        assert_eq!(read_body(&mut stream, LIMIT), Err(RequestError::Failed));
+        assert_eq!(stream.limit(), 3 * LIMIT as u64 - 1);
     }
 }

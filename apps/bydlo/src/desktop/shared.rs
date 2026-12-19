@@ -1,15 +1,105 @@
 //! Window code of the desktop app and Android: saved settings, profile rows and errors.
 //! `apps/bydlo-android` includes this file; only the generated window type differs.
-use super::generated::{AccentPreset, Desktop, Language, Notice, ProfileRow};
+use super::generated::{AccentPreset, Desktop, Language, Notice, Phase, ProfileRow, StorageState};
 use bydlo_runtime::{
     color::{self, Rgb},
     profiles::{ProfileError, Profiles},
-    storage::{Accent, Language as AppLanguage, Settings, Theme},
+    storage::{Accent, Language as AppLanguage, Loaded, Settings, Store, StoreError, Theme},
 };
 use slint::ComponentHandle;
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 impl Desktop {
+    pub(super) fn read_settings(&self, store: &Store) -> Option<Settings> {
+        let issue = match store.load() {
+            Ok(Loaded::Current(state)) => return Some(state.settings),
+            Ok(Loaded::Recovered(_)) => StorageState::Backup,
+            Err(StoreError::Version(_)) => StorageState::Newer,
+            Err(StoreError::Damaged) => StorageState::Damaged,
+            Err(_) => StorageState::Unavailable,
+        };
+        self.set_storage_state(issue);
+        None
+    }
+
+    pub(super) fn show_restored_settings(&self, settings: &Settings) -> bool {
+        if self.show_settings(settings).is_err() {
+            self.set_notice(Notice::LanguageSwitchFailed);
+            return false;
+        }
+        if self.get_android() {
+            self.set_device_mode(true);
+        }
+        self.set_storage_state(StorageState::Ready);
+        self.set_notice(Notice::None);
+        true
+    }
+
+    pub(super) fn bind_restore(&self, store: Arc<Store>, replace: impl Fn(Profiles) + 'static) {
+        let weak = self.as_weak();
+        let replace = Rc::new(replace);
+        self.on_restore_state(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.get_storage_state() != StorageState::Backup
+                || ui.get_loading()
+                || ui.get_phase() != Phase::Idle
+                || ui.get_transfer_busy()
+            {
+                return;
+            }
+            ui.set_loading(true);
+            let persistent = ui.get_android() || (!ui.get_mock() && !ui.get_safe());
+            let data = store.clone();
+            let (send, receive) = tokio::sync::oneshot::channel();
+            let worker = std::thread::Builder::new()
+                .name("restore-state".into())
+                .spawn(move || {
+                    let result =
+                        data.restore_backup()
+                            .and_then(|()| data.settings())
+                            .map(|settings| {
+                                let profiles = persistent.then(|| Profiles::load(&data));
+                                (settings, profiles)
+                            });
+                    let _ = send.send(result);
+                });
+            let weak = ui.as_weak();
+            let replace = replace.clone();
+            if worker.is_err()
+                || slint::spawn_local(async move {
+                    let result = receive.await;
+                    let Some(ui) = weak.upgrade() else { return };
+                    ui.set_loading(false);
+                    match result {
+                        Ok(Ok((settings, profiles))) => {
+                            if !ui.show_restored_settings(&settings) {
+                                return;
+                            }
+                            match profiles {
+                                Some(Ok(profiles)) => {
+                                    ui.show_profiles(&profiles, 0);
+                                    replace(profiles);
+                                    ui.set_transfer_available(true);
+                                }
+                                Some(Err(error)) => ui.set_notice(profile_error(error)),
+                                None => (),
+                            }
+                        }
+                        Ok(Err(StoreError::Version(_))) => {
+                            ui.set_storage_state(StorageState::Newer)
+                        }
+                        Ok(Err(StoreError::Damaged)) => ui.set_storage_state(StorageState::Damaged),
+                        _ => ui.set_notice(Notice::ProfileStorageFailed),
+                    }
+                })
+                .is_err()
+            {
+                ui.set_loading(false);
+                ui.set_notice(Notice::ProfileStorageFailed);
+            }
+        });
+    }
+
     pub(super) fn prefs(&self) -> Settings {
         Settings {
             language: Some(match self.get_language() {
@@ -90,6 +180,19 @@ impl Desktop {
         self.set_system_proxy(p.system_proxy);
         self.set_device_mode(p.device_mode);
         Ok(())
+    }
+
+    pub(super) fn import_theme_file(&self, bytes: &[u8]) {
+        let mut settings = self.prefs();
+        if bydlo_runtime::theme::apply(&mut settings, bytes).is_err() {
+            self.set_notice(Notice::ThemeInvalid);
+            return;
+        }
+        self.set_theme(settings.theme as i32);
+        self.apply_accent(settings.accent);
+        self.set_tinted(settings.tinted);
+        self.set_accent_invalid(false);
+        self.set_notice(Notice::ThemeImported);
     }
 
     fn apply_accent(&self, accent: Accent) {
