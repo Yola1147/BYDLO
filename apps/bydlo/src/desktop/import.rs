@@ -147,6 +147,64 @@ pub(super) fn bind(
     Ok(())
 }
 
+pub(super) fn bind_subscriptions(
+    ui: &Desktop,
+    state: Rc<RefCell<Vpn>>,
+    store: Arc<Store>,
+    client: Option<bydlo_runtime::network::Client<bydlo_runtime::network::Https>>,
+) {
+    use bydlo_runtime::profiles::subscriptions::{Change, Error};
+    let weak = ui.as_weak();
+    ui.on_subscription(move |index, remove, name, url| {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_can_manage_subscriptions() {
+            return;
+        }
+        if !matches!(
+            ui.get_notice(),
+            Notice::PreferencesSaveFailed | Notice::ProxyRecoveryRequired
+        ) {
+            ui.set_notice(Notice::None);
+        }
+        let mut client = client.clone();
+        let change = if index < 0 {
+            Change::add(&name, &url)
+        } else if remove {
+            Change::Remove(index as usize)
+        } else {
+            Change::Refresh(index as usize)
+        };
+        let profiles = state.borrow().profiles.clone();
+        let state = state.clone();
+        let store = store.clone();
+        ui.set_loading(true);
+        let weak = ui.as_weak();
+        if slint::spawn_local(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                profiles.change_subscription(&store, client.as_mut(), change)
+            })
+            .await;
+            let Some(ui) = weak.upgrade() else { return };
+            let update = match result {
+                Ok(Ok((profiles, index))) => Ok(ProfileUpdate {
+                    report: Default::default(),
+                    profiles,
+                    index,
+                    notice: Notice::SubscriptionSaved,
+                }),
+                Ok(Err(Error::Storage(error))) => Err(profile_error(error)),
+                _ => Err(Notice::SubscriptionFailed),
+            };
+            ui.apply_profiles(&mut state.borrow_mut(), update);
+        })
+        .is_err()
+        {
+            ui.set_loading(false);
+            ui.set_notice(Notice::SubscriptionFailed);
+        }
+    });
+}
+
 impl Desktop {
     pub(super) fn apply_profiles(&self, vpn: &mut Vpn, result: Result<ProfileUpdate, Notice>) {
         self.set_loading(false);

@@ -195,10 +195,27 @@ impl Record {
         })
     }
 }
+// Every revision owns fresh IDs. Restoring state.bak selects its original feeds.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Feed {
+    name: String,
+    members: Vec<String>,
+    address: String,
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        self.address.zeroize();
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profiles {
     profiles_v1: BTreeMap<String, Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    feeds: Vec<Feed>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -254,14 +271,41 @@ impl<K: KeyStore> Vault<K> {
         Ok(key)
     }
 
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn feed_address(&self, id: &str) -> Result<Secret<Zeroizing<String>>, VaultError> {
+        let data = self.profiles()?;
+        let feed = data
+            .feeds
+            .iter()
+            .find(|f| f.members.first().is_some_and(|s| s == id))
+            .ok_or(VaultError::Invalid)?;
+        Ok(Secret::new(Zeroizing::new(feed.address.clone())))
+    }
+
     pub(crate) fn unlock_all(
         &self,
         saved: &[SavedProfile],
+        feeds: &mut Vec<crate::profiles::Source>,
     ) -> Result<Vec<ImportedProfile>, VaultError> {
         if saved.is_empty() {
             return Ok(Vec::new());
         }
         let records = self.profiles()?;
+        let ids = saved
+            .iter()
+            .map(|p| &p.id)
+            .collect::<std::collections::HashSet<_>>();
+        for feed in &records.feeds {
+            if feed.members.iter().any(|id| ids.contains(id)) {
+                if !feed.members.iter().all(|id| ids.contains(id)) {
+                    return Err(VaultError::Invalid);
+                }
+                feeds.push(crate::profiles::Source {
+                    name: feed.name.clone(),
+                    members: feed.members.clone(),
+                });
+            }
+        }
         saved
             .iter()
             .map(|item| {
@@ -279,6 +323,14 @@ impl<K: KeyStore> Vault<K> {
         &self,
         inputs: &[ImportedProfile],
     ) -> Result<Vec<SavedProfile>, VaultError> {
+        self.append_batch(inputs, None)
+    }
+
+    pub(crate) fn append_batch(
+        &self,
+        inputs: &[ImportedProfile],
+        feed: Option<(&str, &str)>,
+    ) -> Result<Vec<SavedProfile>, VaultError> {
         let mut data = self.profiles_or_default()?;
         let mut saved = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -287,8 +339,41 @@ impl<K: KeyStore> Vault<K> {
             let id = format!("{:032x}", u128::from_le_bytes(id));
             saved.push(data.insert(id, input)?);
         }
+        if let Some((name, address)) = feed {
+            data.feeds.push(Feed {
+                name: name.into(),
+                address: address.into(),
+                members: saved.iter().map(|s| s.id.clone()).collect(),
+            });
+        }
         self.save_records(&data)?;
         Ok(saved)
+    }
+
+    // Only after state.json and state.bak have both been published.
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn compact_feeds(
+        &self,
+        live: &std::collections::HashSet<String>,
+    ) -> Result<(), VaultError> {
+        let mut data = self.profiles()?;
+        let count = data.feeds.len();
+        let Profiles {
+            feeds, profiles_v1, ..
+        } = &mut data;
+        feeds.retain(|feed| {
+            if feed.members.iter().any(|id| live.contains(id)) {
+                return true;
+            }
+            for id in &feed.members {
+                profiles_v1.remove(id);
+            }
+            false
+        });
+        if data.feeds.len() != count {
+            self.save_records(&data)?;
+        }
+        Ok(())
     }
 
     fn save_records(&self, data: &Profiles) -> Result<(), VaultError> {

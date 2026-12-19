@@ -193,7 +193,13 @@ fn mock_desktop_session() {
     ui.invoke_select_language(Language::Ru);
     assert_eq!(ui.get_status(), "Отключено");
     assert_eq!(ui.prefs().language, Some(AppLanguage::Ru));
+    for phase in [Phase::Connecting, Phase::Connected, Phase::Stopping] {
+        ui.set_phase(phase);
+        assert!(!ui.get_can_manage_subscriptions());
+    }
+    ui.set_phase(Phase::Idle);
     ui.set_mock(true);
+    assert!(!ui.get_can_manage_subscriptions());
     ui.set_windows(true);
     let mut vpn = Vpn::default();
     assert!(!ui.menu().enabled);

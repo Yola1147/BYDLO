@@ -13,6 +13,15 @@ use std::sync::Arc;
 #[cfg(target_os = "linux")]
 pub(crate) mod key_file;
 
+#[cfg(not(target_os = "android"))]
+pub mod subscriptions;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) name: String,
+    pub(crate) members: Vec<String>,
+}
+
 pub const MAX_PROFILES: usize = 2048;
 
 #[derive(Debug, thiserror::Error)]
@@ -36,7 +45,7 @@ pub enum ProfileError {
 
 #[derive(Default, Clone)]
 #[allow(missing_debug_implementations)]
-pub struct Profiles(pub(crate) Vec<Arc<ImportedProfile>>);
+pub struct Profiles(pub(crate) Vec<Arc<ImportedProfile>>, Vec<Source>);
 // Bucket by public fields only. Equality also checks credentials and options.
 #[derive(PartialEq, Eq)]
 struct Entry<'a>(&'a ImportedProfile);
@@ -126,7 +135,8 @@ impl Profiles {
         let keys = key_file::select(store, keys, state.settings.linux_key_file);
         let vault = Vault::new(store, keys);
         // Validate the current bindings before publishing any additional record.
-        let mut items = vault.unlock_all(&state.profiles)?;
+        let mut feeds = Vec::new();
+        let mut items = vault.unlock_all(&state.profiles, &mut feeds)?;
         if let Some((i, active)) = pinned
             && items.get(i) != Some(active)
         {
@@ -149,7 +159,14 @@ impl Profiles {
             store.save_locked(&state)?;
             items.extend(new);
         }
-        Ok((Self(items.into_iter().map(Arc::new).collect()), index))
+        Ok((
+            Self(items.into_iter().map(Arc::new).collect(), feeds),
+            index,
+        ))
+    }
+
+    pub fn subscription_names(&self) -> impl Iterator<Item = &str> {
+        self.1.iter().map(|source| source.name.as_str())
     }
 
     /// Unlocked profiles, for the `.bydlo` export only.

@@ -52,6 +52,7 @@ pub trait Transport {
 }
 
 #[allow(missing_debug_implementations)] // A transport may retain authenticated URLs.
+#[derive(Clone)]
 pub struct Client<T> {
     transport: T,
     journal: RequestLog,
@@ -151,7 +152,7 @@ impl<T: Transport> Client<T> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Https(reqwest::blocking::Client);
 impl Client<Https> {
     pub fn online(policy: SafetyPolicy) -> Result<Self, RequestError> {
