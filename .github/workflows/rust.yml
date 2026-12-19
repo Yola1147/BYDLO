@@ -129,7 +129,7 @@ jobs:
           source scripts/env.sh
           export BYDLO_ANDROID_ENGINES="$PWD/.tmp/android-engines/jniLibs"
           export GRADLE_USER_HOME="$PWD/.tmp/gradle-home"
-          .tmp/gradle-9.1.0/bin/gradle --no-daemon -p apps/bydlo-android assembleDebug assembleDevice
+          .tmp/gradle-9.1.0/bin/gradle --no-daemon --stacktrace -p apps/bydlo-android assembleDebug assembleDevice
           tools="$ANDROID_HOME/build-tools/36.0.0"
           nm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           for variant in debug device; do
