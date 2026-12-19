@@ -121,6 +121,10 @@ msgid "This VPN protocol is not available on this platform yet."
 msgstr "Этот протокол VPN пока недоступен на этой платформе."
 
 msgctxt "Desktop"
+msgid "Allow BYDLO to set up a VPN connection."
+msgstr "Разрешите BYDLO создать VPN-подключение."
+
+msgctxt "Desktop"
 msgid "AmneziaWG peer lookup"
 msgstr "Определение адреса узла AmneziaWG"
 

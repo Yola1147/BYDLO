@@ -756,6 +756,7 @@ version = "0.9.0-dev"
 dependencies = [
  "bydlo-runtime",
  "i-slint-backend-testing",
+ "jni 0.22.4",
  "slint",
  "slint-build",
  "tempfile",
@@ -823,6 +824,7 @@ name = "bydlo-platform"
 version = "0.9.0-dev"
 dependencies = [
  "aes-gcm",
+ "android-activity 0.6.1",
  "bydlo-core",
  "core-foundation 0.10.1",
  "dbus-secret-service",
@@ -830,7 +832,6 @@ dependencies = [
  "jni 0.22.4",
  "keyring",
  "libloading 0.9.1",
- "ndk-context",
  "rustix 1.1.6",
  "serde",
  "serde_json",

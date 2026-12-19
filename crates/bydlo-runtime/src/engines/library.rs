@@ -59,7 +59,7 @@ impl LibraryEngine<&'static bydlo_platform::android::engines::EngineLibrary> {
 }
 
 impl<N: Native> LibraryEngine<N> {
-    fn with_loader(policy: SafetyPolicy, load: fn() -> Option<N>) -> Self {
+    pub(crate) fn with_loader(policy: SafetyPolicy, load: fn() -> Option<N>) -> Self {
         Self {
             streams: Streams::default(),
             policy,

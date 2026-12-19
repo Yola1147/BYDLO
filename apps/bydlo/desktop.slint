@@ -29,6 +29,7 @@ export enum Notice {
     openvpn-rejected,
     driver-required,
     protocol-unsupported,
+    vpn-permission,
     awg-rejected,
     awg-missing,
     openvpn-missing,
@@ -308,7 +309,9 @@ export component Desktop inherits Window {
     // AmneziaWG and OpenVPN only run in device mode (Protocol::requires_device_mode).
     private property <bool> device-only: selected >= 0 && selected < profiles.length
         && (profiles[selected].protocol == "OpenVPN" || profiles[selected].protocol == "AmneziaWG");
-    out property <bool> device-active: device-only || (device-mode && device-mode-available);
+    /// Android: every connection goes through the system VPN, without a helper or a local proxy.
+    in property <bool> vpn-only;
+    out property <bool> device-active: vpn-only || device-only || (device-mode && device-mode-available);
     in property <bool> windows;
     /// The helper of an AppImage is installed from Settings (ADR-0004).
     in property <bool> appimage;
@@ -354,7 +357,7 @@ export component Desktop inherits Window {
     private property <bool> waiting: phase == Phase.connecting || phase == Phase.stopping;
     out property <bool> connection-error: notice == Notice.engine-missing || notice == Notice.safety-lock
         || notice == Notice.connection-failed || notice == Notice.proxy-recovery-required || notice == Notice.proxy-unsupported
-        || notice == Notice.protocol-unsupported || notice == Notice.helper-required
+        || notice == Notice.protocol-unsupported || notice == Notice.vpn-permission || notice == Notice.helper-required
         || notice == Notice.awg-missing || notice == Notice.openvpn-missing || notice == Notice.driver-required
         || notice == Notice.xray-plain-vless
         || notice == Notice.version-mismatch;
@@ -464,6 +467,7 @@ export component Desktop inherits Window {
         if notice == Notice.awg-rejected { return @tr("Invalid or unsupported AmneziaWG configuration."); }
         if notice == Notice.awg-missing { return @tr("The AmneziaWG component is missing from the helper installation."); }
         if notice == Notice.protocol-unsupported { return @tr("This VPN protocol is not available on this platform yet."); }
+        if notice == Notice.vpn-permission { return @tr("Allow BYDLO to set up a VPN connection."); }
         if notice == Notice.openvpn-missing { return root.windows ? @tr("The OpenVPN component is missing from the helper installation.") : @tr("Install the openvpn package from your Linux distribution."); }
         if notice == Notice.driver-install-failed { return @tr("Driver setup failed. If Windows asked for a restart, restart and try again."); }
         if notice == Notice.driver-installed { return @tr("OpenVPN DCO driver installed."); }
@@ -587,7 +591,8 @@ export component Desktop inherits Window {
                             y: -1px;
                             label: root.device-active ? @tr("Whole device") : @tr("Proxy");
                             ink: root.highlight; muted: root.muted;
-                            accessible-label: root.device-only ? @tr("Mode: whole device (required by this protocol)")
+                            accessible-label: root.vpn-only ? @tr("Whole device")
+                                : root.device-only ? @tr("Mode: whole device (required by this protocol)")
                                 : !root.device-mode-available ? @tr("Mode: proxy (whole device is not available on this platform)")
                                 : root.device-active ? @tr("Mode: whole device. Switch to proxy") : @tr("Mode: proxy. Switch to whole device");
                             enabled: root.phase == Phase.idle && !root.device-only && root.device-mode-available;
@@ -727,7 +732,7 @@ export component Desktop inherits Window {
                         }
                         // Reserved in every phase so nothing above it moves.
                         if root.wide : Text {
-                            text: root.mock ? @tr("Simulation · No traffic") : @tr("SOCKS · {}", root.local-proxy);
+                            text: root.mock ? @tr("Simulation · No traffic") : root.vpn-only ? "" : @tr("SOCKS · {}", root.local-proxy);
                             color: root.muted; font-size: 13px; height: 28px; vertical-alignment: center;
                             opacity: root.phase != Phase.idle ? 1 : 0;
                             animate opacity { duration: 180ms; }
@@ -744,7 +749,7 @@ export component Desktop inherits Window {
                                 }
                             }
                             Text {
-                                text: root.mock ? @tr("Simulation · No traffic") : @tr("SOCKS · {}", root.local-proxy);
+                                text: root.mock ? @tr("Simulation · No traffic") : root.vpn-only ? "" : @tr("SOCKS · {}", root.local-proxy);
                                 color: root.muted; font-size: 13px; vertical-alignment: center;
                                 opacity: root.waiting && root.phase != Phase.idle ? 1 : 0;
                             }
@@ -958,7 +963,7 @@ export component Desktop inherits Window {
                         text: @tr("Disconnect to change these settings.");
                         color: root.muted; wrap: word-wrap; font-size: 13px;
                     }
-                    SwitchRow {
+                    if !root.vpn-only : SwitchRow {
                         label: @tr("Reconnect on failure");
                         ink: root.ink; accent: root.accent-color; checked <=> root.retry; enabled: root.phase == Phase.idle;
                     }
@@ -970,7 +975,7 @@ export component Desktop inherits Window {
                         label: @tr("Default mode: whole device (helper)");
                         ink: root.ink; accent: root.accent-color; checked <=> root.device-mode; enabled: root.phase == Phase.idle;
                     }
-                    Text {
+                    if !root.vpn-only : Text {
                         text: root.device-mode-available
                             ? @tr("In Whole device mode, BYDLO automatically selects sing-box or Xray for your profile. This mode requires the helper. AmneziaWG and OpenVPN always use it.")
                             : @tr("Whole-device mode for sing-box and Xray is not available on this platform yet. Profiles connect as a proxy.");
