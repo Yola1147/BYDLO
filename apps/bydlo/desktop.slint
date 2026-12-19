@@ -84,6 +84,7 @@ export struct AccentPreset {
 
 /// Result of Settings → Restore network (#592). Resources: 0 proxy, 1 DNS, 2 route, 3 TUN.
 export enum StorageState { ready, backup, damaged, newer, unavailable }
+export enum MigrationStep { closed, confirm, complete, retry, failed }
 export enum RecoveryState { none, running, done, nothing, active, failed, invalid, disabled }
 /// A component shipped inside the release archive (ADR-0013).
 export struct ComponentRow {
@@ -441,8 +442,15 @@ export component Desktop inherits Window {
     in property <bool> transfer-has-appearance;
     // Desktop: real profiles only (not Mock or Safe Dev). Android: the share sheet as well.
     in property <bool> transfer-available;
+    in property <bool> migration-pending;
+    in-out property <MigrationStep> migration-step;
+    in property <int> migrated-count;
+    in property <int> existing-count;
+    in property <int> skipped-count;
+    out property <string> migration-summary: @tr("Copied: {}. Already present: {}. Skipped: {}.", migrated-count, existing-count, skipped-count);
+    callback migrate-profiles();
     out property <bool> can-drop-file: editing < 0 && !loading && !subscriptions-open && !login-open && !consent-open
-        && helper-step == 0 && transfer-step == 0 && !transfer-busy;
+        && helper-step == 0 && transfer-step == 0 && migration-step == MigrationStep.closed && !transfer-busy;
     in property <bool> share-available;
     callback share-transfer(string, bool);
     callback theme-file(bool);
@@ -1280,6 +1288,12 @@ export component Desktop inherits Window {
                             activate => { root.import-transfer(); }
                         }
                     }
+                    if root.migration-pending && root.transfer-available : Action {
+                        label: @tr("Copy profiles from BYDLO 0.4…");
+                        ink: root.highlight; outlined: self.enabled;
+                        enabled: root.can-drop-file && root.phase == Phase.idle;
+                        activate => { root.migration-step = MigrationStep.confirm; }
+                    }
                     Rectangle { height: 1px; background: root.line; }
                     SectionLabel { text: @tr("About BYDLO · {}", root.app-version); color: root.muted; }
                     Text { text: @tr("© 2026 endercodezz and BYDLO contributors. Free software under GPL-3.0, without any warranty."); color: root.ink; wrap: word-wrap; }
@@ -1524,6 +1538,51 @@ export component Desktop inherits Window {
                             }
                             user.text = ""; password.text = "";
                         }
+                    }
+                }
+            }
+        }
+    }
+    if root.migration-step != MigrationStep.closed : Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        background: #000000.with-alpha(0.45);
+        TouchArea { }
+        Rectangle {
+            width: min(root.width - 32px, 440px);
+            height: migration-sheet.preferred-height;
+            background: root.dark ? root.canvas.brighter(0.45) : #ffffff;
+            border-color: root.line; border-width: 1px; border-radius: 8px;
+            migration-sheet := VerticalLayout {
+                padding: 18px; spacing: 12px;
+                Text {
+                    text: @tr("Profiles from BYDLO 0.4");
+                    color: root.ink; font-size: 16px; font-weight: 600; wrap: word-wrap;
+                }
+                Text {
+                    text: root.transfer-busy ? @tr("Working…")
+                        : root.migration-step == MigrationStep.confirm
+                            ? @tr("Copy supported profiles with their passwords and keys? The language is copied if unset. BYDLO 0.4 data stays unchanged.")
+                        : root.migration-step == MigrationStep.failed
+                            ? @tr("Could not copy profiles. Check the files and unlock the keyring before retrying.")
+                        : root.migration-summary;
+                    color: root.ink; wrap: word-wrap; font-size: 14px;
+                }
+                if root.migration-step == MigrationStep.retry && !root.transfer-busy : Text {
+                    text: @tr("Unlock the keyring and retry to copy the remaining profiles.");
+                    color: root.muted; wrap: word-wrap; font-size: 13px;
+                }
+                HorizontalLayout {
+                    spacing: 8px; alignment: end;
+                    Action {
+                        label: root.migration-step == MigrationStep.confirm ? @tr("Dialog" => "Cancel") : @tr("Close");
+                        ink: root.ink; enabled: !root.transfer-busy;
+                        activate => { root.migration-step = MigrationStep.closed; }
+                    }
+                    if root.migration-step != MigrationStep.complete : Action {
+                        label: root.migration-step == MigrationStep.confirm ? @tr("Copy profiles") : @tr("Retry");
+                        ink: root.highlight; outlined: self.enabled;
+                        enabled: !root.transfer-busy && !root.loading && root.phase == Phase.idle;
+                        activate => { root.migrate-profiles(); }
                     }
                 }
             }

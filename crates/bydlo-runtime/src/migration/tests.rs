@@ -220,3 +220,44 @@ fn retry_after_failed_state_publication_reuses_only_matching_records() {
     );
     assert!(!pending(&store, legacy.path()));
 }
+
+#[test]
+fn first_migration_resumes_after_backup_publication_only_for_the_expected_backup() {
+    let legacy = legacy_dir();
+    let data = tempfile::tempdir().unwrap();
+    let mut store = Store::at(data.path().into());
+    let keys = Keys::default();
+    store.interrupt_after_backup = true;
+    assert!(matches!(
+        migrate(&store, &keys, legacy.path(), &secrets(false)),
+        Err(MigrationError::Store(_))
+    ));
+    let primary = data.path().join("state.json");
+    let backup = data.path().join("state.bak");
+    let original = fs::read(&backup).unwrap();
+    let encrypted = fs::read(data.path().join("secrets.bin")).unwrap();
+    assert!(!primary.exists());
+    assert!(pending(&store, legacy.path()));
+
+    let store = Store::at(data.path().into());
+    let retry = || migrate(&store, &keys, legacy.path(), &secrets(false));
+    // A different but decodable backup, or a damaged primary, still needs consent.
+    fs::write(&backup, [&original[..], b" "].concat()).unwrap();
+    assert!(matches!(retry(), Err(MigrationError::StateRecovered)));
+    assert!(!primary.exists());
+    fs::write(&backup, &original).unwrap();
+    fs::write(&primary, b"{").unwrap();
+    assert!(matches!(retry(), Err(MigrationError::StateRecovered)));
+    assert_eq!(fs::read(&primary).unwrap(), b"{");
+    fs::remove_file(&primary).unwrap();
+
+    let report = retry().unwrap();
+    assert_eq!((report.migrated, report.already_present), (0, 3));
+    assert_eq!(fs::read(primary).unwrap(), original);
+    assert_eq!(
+        fs::read(data.path().join("secrets.bin")).unwrap(),
+        encrypted
+    );
+    assert!(!pending(&store, legacy.path()));
+    assert!(!data.path().join("migration-0.4.pending").exists());
+}

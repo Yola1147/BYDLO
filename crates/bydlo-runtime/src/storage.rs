@@ -159,6 +159,8 @@ pub enum StoreError {
 #[derive(Debug)]
 pub struct Store {
     dir: PathBuf,
+    #[cfg(test)]
+    pub(crate) interrupt_after_backup: bool,
 }
 #[derive(Debug)]
 pub enum Loaded {
@@ -283,7 +285,11 @@ impl Store {
         ))
     }
     pub fn at(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            #[cfg(test)]
+            interrupt_after_backup: false,
+        }
     }
     pub fn directory(&self) -> &Path {
         &self.dir
@@ -294,8 +300,18 @@ impl Store {
     fn backup(&self) -> PathBuf {
         self.dir.join("state.bak")
     }
+    #[cfg(not(target_os = "android"))]
+    fn migration_intent(&self) -> PathBuf {
+        self.dir.join("migration-0.4.pending")
+    }
+
     pub fn load(&self) -> Result<Loaded, StoreError> {
         match self.snapshot()? {
+            #[cfg(not(target_os = "android"))]
+            Snapshot::Ready(Loaded::Recovered(_)) if self.migration_intent().exists() => {
+                let _lock = writer_lock(&self.dir)?;
+                self.load_locked()
+            }
             Snapshot::Ready(loaded) => Ok(loaded),
             Snapshot::Upgrade(_) => {
                 // Re-read under the lock in case another writer upgraded first.
@@ -332,6 +348,21 @@ impl Store {
 
     pub(crate) fn load_locked(&self) -> Result<Loaded, StoreError> {
         let mut state = match self.snapshot()? {
+            #[cfg(not(target_os = "android"))]
+            Snapshot::Ready(Loaded::Recovered(state)) if !self.path().try_exists()? => {
+                // Finish only an interrupted first migration. A missing primary
+                // alone is never permission to publish an arbitrary backup.
+                if let Ok(intent) = fs::read(self.migration_intent()) {
+                    use sha2::{Digest, Sha256};
+                    let backup = fs::read(self.backup())?;
+                    if intent == Sha256::digest(&backup).as_slice() {
+                        atomic(&self.path(), &backup)?;
+                        fs::remove_file(self.migration_intent())?;
+                        return Ok(Loaded::Current(state));
+                    }
+                }
+                return Ok(Loaded::Recovered(state));
+            }
             Snapshot::Ready(loaded) => return Ok(loaded),
             Snapshot::Upgrade(state) => state,
         };
@@ -378,6 +409,17 @@ impl Store {
     }
     /// Caller holds writer_lock for the entire read/modify/publish transaction.
     pub(crate) fn save_locked(&self, state: &State) -> Result<(), StoreError> {
+        self.publish_locked(state, false)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn save_migration_locked(&self, state: &State) -> Result<(), StoreError> {
+        self.publish_locked(state, true)
+    }
+
+    fn publish_locked(&self, state: &State, migration: bool) -> Result<(), StoreError> {
+        #[cfg(target_os = "android")]
+        let _ = migration;
         let bytes = serde_json::to_vec(&Document {
             version: CURRENT_VERSION,
             state,
@@ -392,11 +434,24 @@ impl Store {
                 if self.backup().try_exists()? {
                     return Err(StoreError::Damaged);
                 }
+                #[cfg(not(target_os = "android"))]
+                if migration {
+                    use sha2::{Digest, Sha256};
+                    atomic(&self.migration_intent(), &Sha256::digest(&bytes))?;
+                }
                 atomic(&self.backup(), &bytes)?;
+                #[cfg(test)]
+                if self.interrupt_after_backup {
+                    return Err(StoreError::Io(io::Error::other("interrupted")));
+                }
             }
             Err(e) => return Err(e.into()),
         }
         atomic(&self.path(), &bytes)?;
+        #[cfg(not(target_os = "android"))]
+        if migration && self.migration_intent().try_exists()? {
+            fs::remove_file(self.migration_intent())?;
+        }
         Ok(())
     }
     /// Before retiring a secret, make recovery point to the committed list too.

@@ -1,8 +1,12 @@
 //! Settings → Transfer: `.bydlo` export and import (ADR-0014). The sheet in `desktop.slint`
 //! collects the password; this module opens the native file dialogs and runs the slow
 //! key derivation off the UI thread.
-use super::{Desktop, Notice, Phase, shared::profile_error, vpn::Vpn};
+use super::{
+    Desktop, Language, Notice, Phase, generated::MigrationStep, shared::profile_error, vpn::Vpn,
+};
 use bydlo_runtime::{
+    migration,
+    profiles::Profiles,
     storage::Store,
     transfer::{self, Contents, Error, FormatError, Secret},
 };
@@ -25,6 +29,7 @@ fn select_transfer(ui: &Desktop, pending: &RefCell<Pending>, path: PathBuf) {
 }
 
 pub(super) fn bind(ui: &Desktop, state: Rc<RefCell<Vpn>>, store: Arc<Store>) {
+    bind_migration(ui, state.clone(), store.clone());
     let pending = Rc::new(RefCell::new(Pending::default()));
     let dropped = pending.clone();
     super::import::bind_drops(ui, state.clone(), store.clone(), move |ui, path| {
@@ -192,6 +197,79 @@ pub(super) fn bind(ui: &Desktop, state: Rc<RefCell<Vpn>>, store: Arc<Store>) {
             ui.set_transfer_wrong(false);
             ui.set_transfer_preview(Default::default());
         }
+    });
+}
+
+fn bind_migration(ui: &Desktop, state: Rc<RefCell<Vpn>>, store: Arc<Store>) {
+    if ui.get_mock() || ui.get_safe() {
+        return;
+    }
+    ui.set_migration_pending(migration::pending_local(&store));
+    let weak = ui.as_weak();
+    ui.on_migrate_profiles(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !ui.get_transfer_available()
+            || !ui.get_migration_pending()
+            || ui.get_loading()
+            || ui.get_transfer_busy()
+            || ui.get_phase() != Phase::Idle
+            || !matches!(
+                ui.get_migration_step(),
+                MigrationStep::Confirm | MigrationStep::Retry | MigrationStep::Failed
+            )
+        {
+            return;
+        }
+        ui.set_loading(true);
+        ui.set_transfer_busy(true);
+        let store = store.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            migration::migrate_local(&store).map(|report| (report, Profiles::load(&store)))
+        });
+        let weak = ui.as_weak();
+        let state = state.clone();
+        spawn(&ui, async move {
+            let result = work.await;
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_loading(false);
+            ui.set_transfer_busy(false);
+            let Ok(Ok((report, profiles))) = result else {
+                ui.set_migration_step(MigrationStep::Failed);
+                return;
+            };
+            show_migration_report(&ui, &report);
+            match profiles {
+                Ok(profiles) => {
+                    ui.show_profiles(&profiles, ui.get_selected().max(0) as usize);
+                    state.borrow_mut().profiles = profiles;
+                    ui.set_notice(Notice::None);
+                }
+                Err(error) => ui.set_notice(profile_error(error)),
+            }
+            if let Some(code) = report.language.as_deref() {
+                let language = if code == "en" {
+                    Language::En
+                } else {
+                    Language::Ru
+                };
+                if ui.apply_language(language).is_err() {
+                    ui.set_notice(Notice::LanguageSwitchFailed);
+                }
+            }
+        });
+    });
+}
+
+pub(super) fn show_migration_report(ui: &Desktop, report: &migration::Report) {
+    ui.set_migrated_count(report.migrated as i32);
+    ui.set_existing_count(report.already_present as i32);
+    ui.set_skipped_count((report.skipped.len() + report.damaged_profiles) as i32);
+    let retry = report.retry_possible();
+    ui.set_migration_pending(retry);
+    ui.set_migration_step(if retry {
+        MigrationStep::Retry
+    } else {
+        MigrationStep::Complete
     });
 }
 

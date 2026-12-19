@@ -87,22 +87,16 @@ pub fn pending(store: &Store, legacy: &Path) -> bool {
     !store.directory().join(MARKER).exists() && legacy.join("profiles.json").exists()
 }
 
-/// Inspect the default installation without accessing either keyring.
-pub fn local(confirm: bool) -> Result<Option<Report>, MigrationError> {
-    let store = Store::local()?;
+/// Probe the default 0.4 directory without opening either keyring.
+pub fn pending_local(store: &Store) -> bool {
+    bydlo_platform::legacy04::data_directory().is_some_and(|dir| pending(store, &dir))
+}
+
+/// Called only after the user confirms the desktop prompt.
+pub fn migrate_local(store: &Store) -> Result<Report, MigrationError> {
     let dir = bydlo_platform::legacy04::data_directory().ok_or(MigrationError::NoLegacyData)?;
-    if !pending(&store, &dir) {
-        return Err(if store.directory().join(MARKER).exists() {
-            MigrationError::AlreadyDone
-        } else {
-            MigrationError::NoLegacyData
-        });
-    }
-    if !confirm {
-        return Ok(None);
-    }
     let secrets = bydlo_platform::legacy04::secrets(dir.clone());
-    migrate(&store, bydlo_platform::OsKeyring, &dir, &secrets).map(Some)
+    migrate(store, bydlo_platform::OsKeyring, &dir, &secrets)
 }
 
 /// Copy 0.4 profiles from `legacy` into `store`.
@@ -175,7 +169,7 @@ pub fn migrate<K: KeyStore>(
     let total = inputs.len();
     report.migrated = vault.migrate_locked(inputs, &mut state.profiles)?;
     report.already_present = total - report.migrated;
-    store.save_locked(&state)?;
+    store.save_migration_locked(&state)?;
     if !report.retry_possible() {
         atomic(&store.directory().join(MARKER), b"1\n").map_err(StoreError::from)?;
     }
