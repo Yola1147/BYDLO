@@ -19,10 +19,14 @@ def pinned(lock, pins):
     """Yield (label, url, expected size or None) for every pinned download."""
     for key, release in lock.items():
         yield f"{key} source", release["source"], None
+        if "openssl" in release:
+            yield f"{key} OpenSSL source", release["openssl"]["source"], None
         # Built by the release workflow from the pinned sources below; never published.
         if "build" in release:
             continue
         for target, asset in release["assets"].items():
+            if "build" in asset:
+                continue
             yield f"{key} {target}", asset["url"], asset.get("size")
     yield "amneziawg-go pins source", pins["source"]["url"], None
     yield "amneziawg-go pins wintun", pins["wintun"]["url"], None

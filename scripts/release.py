@@ -1,6 +1,6 @@
 """Fetch only catalog inputs for the host. Never execute archive contents.
 
-Components with a "build" entry (amneziawg, ADR-0011) are not downloaded: the release
+Components or assets with a "build" entry are not downloaded: the release
 workflow builds them reproducibly into .tmp/inputs first, and this script only verifies
 their SHA-256 against the lock file."""
 import hashlib
@@ -16,7 +16,8 @@ def inputs(catalog, target):
         asset = release["assets"].get(target)
         if not asset:
             continue
-        yield asset["url"], asset["sha256"], asset["url"].split("/")[-1], "build" in release
+        built = "build" in release or "build" in asset
+        yield asset["url"], asset["sha256"], asset["url"].split("/")[-1], built
         if release["source"] != asset["url"]:
             prefix = "Xray-core" if key == "xray" else key
             yield release["source"], release["source_sha256"], f"{prefix}-source.tar.gz", False

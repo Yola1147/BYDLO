@@ -41,7 +41,9 @@ Helper на Linux управляет маршрутами и правилами 
 Архив релиза содержит все движки платформы ([ADR-0013](docs/adr/0013-bundled-engines.md)), их исходники в `sources/`
 и тексты лицензий в `licenses/`. Установщики и пакеты собираются из этого архива и содержат то же самое:
 в Linux — в `/usr/share/doc/bydlo`, в macOS — в `/Library/Application Support/BYDLO`.
-OpenVPN распространяется по GPL-2.0: BYDLO не изменяет его файлы и берёт их из подписанного
+На macOS Apple Silicon в комплект входит OpenVPN 2.7.10 с [OpenSSL 3.5.10](https://github.com/openssl/openssl/tree/openssl-3.5.10) (Apache-2.0). Сборка из закреплённых исходников описана в [build.sh](components/openvpn/build.sh). Архив и `.pkg` содержат исходники обоих проектов в `sources/` и тексты лицензий в `licenses/`.
+
+На Windows OpenVPN распространяется по GPL-2.0: BYDLO не изменяет его файлы и берёт их из подписанного
 MSI OpenVPN Inc. без запуска установщика. Предложение исходного кода выполняется по
 [ADR-0003](docs/adr/0003-engine-delivery.md): исходный архив `openvpn-2.7.10.tar.gz` с SHA-256
 из [components.lock.json](components/components.lock.json) кладётся в `sources/` архива релиза Windows,

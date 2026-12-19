@@ -1,4 +1,5 @@
 mod awg;
+mod openvpn;
 use super::*;
 use bydlo_core::{engine::Engine, generate};
 use bydlo_runtime::{
@@ -14,6 +15,31 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+
+#[allow(unsafe_code)]
+fn peer(socket: &std::os::unix::net::UnixStream) -> io::Result<u32> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut len = size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: socket remains live. The out pointers reference a writable pid_t
+    // and its initialized size, as required by Darwin LOCAL_PEERPID.
+    let rc = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            (&raw mut pid).cast(),
+            &raw mut len,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if len as usize != size_of::<libc::pid_t>() || pid <= 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(pid as u32)
+}
 
 fn command(path: &str, args: &[&str]) -> io::Result<String> {
     ensure_process_allows(GuardedAction::PrivilegedOperation)?;
@@ -55,6 +81,7 @@ struct Session {
     dir: PathBuf,
     link: String,
     child: Option<Child>,
+    control: Option<std::thread::JoinHandle<()>>,
     network: (String, String),
     dns: Option<(mpsc::Sender<()>, std::thread::JoinHandle<()>)>,
     last: std::cell::Cell<std::time::SystemTime>,
@@ -69,9 +96,13 @@ impl Session {
         Ok(())
     }
     fn running(&mut self) -> bool {
-        self.child
-            .as_mut()
-            .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+        self.control
+            .as_ref()
+            .is_none_or(|worker| !worker.is_finished())
+            && self
+                .child
+                .as_mut()
+                .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
     }
     fn stop(&mut self) -> io::Result<()> {
         if let Some((tx, worker)) = self.dns.take() {
@@ -87,6 +118,9 @@ impl Session {
             child.wait()?;
         }
         self.child = None;
+        if let Some(worker) = self.control.take() {
+            let _ = worker.join();
+        }
         Ok(())
     }
     fn configure(&mut self, net: Net) -> io::Result<()> {
@@ -165,6 +199,10 @@ impl Drop for Session {
 pub(crate) struct Darwin(std::cell::RefCell<Option<Session>>);
 
 fn package(engine: TunEngine) -> Result<Package, Refusal> {
+    if engine == TunEngine::OpenVpn {
+        return Package::current(bydlo_runtime::components::Id::OpenVpn)
+            .map_err(|_| Refusal::Component);
+    }
     if engine == TunEngine::AmneziaWg {
         return Package::current(bydlo_runtime::components::Id::AmneziaWg)
             .map_err(|_| Refusal::Component);
@@ -217,13 +255,17 @@ impl Driver for Darwin {
             .map(|i| format!("utun{i}"))
             .find(|s| !used.split_whitespace().any(|l| l == s))
             .ok_or(Refusal::Busy)?;
-        let kind = match engine {
-            TunEngine::SingBox => Engine::SingBox,
-            TunEngine::Xray => Engine::Xray,
-            _ => return Err(Refusal::Unsupported),
+        let checked = if engine == TunEngine::OpenVpn {
+            bydlo_helper::openvpn::validate(&config.0)?
+        } else {
+            let kind = match engine {
+                TunEngine::SingBox => Engine::SingBox,
+                TunEngine::Xray => Engine::Xray,
+                _ => return Err(Refusal::Unsupported),
+            };
+            generate::mac_tun(kind, &config.0, &link, &uplink)
+                .map_err(|_| Refusal::InvalidConfig)?
         };
-        let checked = generate::mac_tun(kind, &config.0, &link, &uplink)
-            .map_err(|_| Refusal::InvalidConfig)?;
         Ok(Device {
             id: getrandom::u64().map_err(|_| Refusal::Failed)?,
             engine,
@@ -255,6 +297,7 @@ impl Driver for Darwin {
             network,
             link: device.link.clone(),
             child: None,
+            control: None,
             dns: None,
             last: std::cell::Cell::new(std::time::SystemTime::now()),
         });
@@ -264,6 +307,10 @@ impl Driver for Darwin {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if device.engine == TunEngine::OpenVpn {
+            let net = openvpn::start(s, &mut cmd, config)?;
+            return s.configure(net);
+        }
         if device.engine == TunEngine::AmneziaWg {
             let net = awg::start(s, &mut cmd, config)?;
             return s.configure(net);

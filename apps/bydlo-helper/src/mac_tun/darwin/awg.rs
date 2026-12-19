@@ -7,12 +7,9 @@ use std::{
     fs,
     io::{self, ErrorKind, Read, Write},
     net::IpAddr,
-    os::{
-        fd::AsRawFd,
-        unix::{
-            fs::{DirBuilderExt, FileTypeExt, MetadataExt},
-            net::UnixStream,
-        },
+    os::unix::{
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt},
+        net::UnixStream,
     },
     path::Path,
     process::Command,
@@ -63,30 +60,6 @@ pub(super) fn cleanup() -> io::Result<()> {
     fs::remove_dir(dir)
 }
 
-#[allow(unsafe_code)]
-fn peer(socket: &UnixStream) -> io::Result<u32> {
-    let mut pid: libc::pid_t = 0;
-    let mut len = size_of::<libc::pid_t>() as libc::socklen_t;
-    // SAFETY: socket remains live. The out pointers reference a writable pid_t
-    // and its initialized size, as required by Darwin LOCAL_PEERPID.
-    let rc = unsafe {
-        libc::getsockopt(
-            socket.as_raw_fd(),
-            libc::SOL_LOCAL,
-            libc::LOCAL_PEERPID,
-            (&raw mut pid).cast(),
-            &raw mut len,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if len as usize != size_of::<libc::pid_t>() || pid <= 0 {
-        return Err(ErrorKind::PermissionDenied.into());
-    }
-    Ok(pid as u32)
-}
-
 fn set(
     mut socket: impl Read + Write,
     expected: u32,
@@ -118,7 +91,7 @@ fn connect(s: &mut Session, file: &Path, body: &Secret<String>) -> io::Result<()
                     Ok(socket) => {
                         socket.set_read_timeout(Some(TIMEOUT))?;
                         socket.set_write_timeout(Some(TIMEOUT))?;
-                        let pid = peer(&socket)?;
+                        let pid = super::peer(&socket)?;
                         set(socket, child.id(), pid, body)?;
                         s.link = name.to_owned();
                         return Ok(());

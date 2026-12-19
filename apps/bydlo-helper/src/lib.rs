@@ -10,4 +10,5 @@ pub mod linux_tun;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod linux_zapret;
 pub mod network;
+pub mod openvpn;
 pub mod zapret;

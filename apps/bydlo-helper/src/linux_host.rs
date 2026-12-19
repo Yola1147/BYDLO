@@ -350,30 +350,14 @@ impl Host {
         let name = link.to_owned();
         let env = Self::environment();
         let reader = std::thread::Builder::new().spawn(move || {
-            use std::io::{BufRead, BufReader, Read};
+            use std::io::BufReader;
             let mut input = BufReader::new(socket);
             let result = vpn::management(&mut input, &name, env, full);
             let ok = result.is_ok();
             if tx.send(result).is_err() || !ok {
                 return;
             }
-            // Never reuse a previous lease after reconnect or renegotiated addresses.
-            let mut line = Vec::new();
-            loop {
-                line.clear();
-                if input
-                    .by_ref()
-                    .take(8192)
-                    .read_until(b'\n', &mut line)
-                    .is_err()
-                    || !line.ends_with(b"\n")
-                    || line.starts_with(b">UPDOWN:")
-                    || line.starts_with(b">STATE:")
-                    || line.starts_with(b">FATAL:")
-                {
-                    return;
-                }
-            }
+            bydlo_helper::openvpn::monitor(input);
         })?;
         self.running
             .as_mut()

@@ -109,6 +109,12 @@
     "source_sha256": "0584613ade97a5ab67bf3e7b99feaaf6a70d50f8a2600a66cc32ed2458d64d63",
     "license": "GPL-2.0-only",
     "assets": {
+      "macos-aarch64": {
+        "build": "components/openvpn/build.sh",
+        "url": "https://github.com/endercodezz/BYDLO/releases/download/openvpn-v2.7.10/openvpn-macos-aarch64.tar.gz",
+        "size": 2771711,
+        "sha256": "a6b9838eaed8a51035439afdb913b67fb51b4c5805717eb096915317e4e0038a"
+      },
       "windows-x86_64": {
         "url": "https://build.openvpn.net/downloads/releases/OpenVPN-2.7.10-I001-amd64.msi",
         "size": 5906432,

@@ -135,6 +135,23 @@ fn components<W: io::Write>(out: &mut Builder<W>, inputs: &Path) -> Result<()> {
             &fs::read(folder.join(license))?,
             0o644,
         )?;
+        if id == Id::OpenVpn && target == "macos-aarch64" {
+            let hash = entry["openssl"]["source_sha256"]
+                .as_str()
+                .ok_or("missing OpenSSL digest")?;
+            append(
+                out,
+                "sources/openssl-source.tar.gz",
+                &verified(&inputs.join("openssl-source.tar.gz"), hash)?,
+                0o644,
+            )?;
+            append(
+                out,
+                "licenses/openssl.txt",
+                &fs::read(folder.join("LICENSE-OpenSSL"))?,
+                0o644,
+            )?;
+        }
         if folder.join("LICENSE-Wintun").is_file() {
             let name = if id == Id::AmneziaWg {
                 "amneziawg-Wintun"
