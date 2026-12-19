@@ -15,8 +15,21 @@ struct Pending {
     contents: Option<Contents>,
 }
 
+fn select_transfer(ui: &Desktop, pending: &RefCell<Pending>, path: PathBuf) {
+    *pending.borrow_mut() = Pending {
+        path: Some(path),
+        contents: None,
+    };
+    ui.set_transfer_wrong(false);
+    ui.set_transfer_step(2);
+}
+
 pub(super) fn bind(ui: &Desktop, state: Rc<RefCell<Vpn>>, store: Arc<Store>) {
     let pending = Rc::new(RefCell::new(Pending::default()));
+    let dropped = pending.clone();
+    super::import::bind_drops(ui, state.clone(), store.clone(), move |ui, path| {
+        select_transfer(ui, &dropped, path);
+    });
 
     let weak = ui.as_weak();
     let data = store.clone();
@@ -69,12 +82,7 @@ pub(super) fn bind(ui: &Desktop, state: Rc<RefCell<Vpn>>, store: Arc<Store>) {
             else {
                 return;
             };
-            *selected.borrow_mut() = Pending {
-                path: Some(path),
-                contents: None,
-            };
-            ui.set_transfer_wrong(false);
-            ui.set_transfer_step(2);
+            select_transfer(&ui, &selected, path);
         });
     });
 
