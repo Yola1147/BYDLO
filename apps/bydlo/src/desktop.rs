@@ -213,6 +213,7 @@ pub(super) fn run(policy: SafetyPolicy) -> Result<(), Box<dyn std::error::Error>
     transfer::bind(&ui, vpn.clone(), store.clone());
     let client = Client::online(policy).ok();
     let log = client.as_ref().map(Client::request_log).unwrap_or_default();
+    import::bind_subscriptions(&ui, vpn.clone(), store.clone(), client);
     vpn.borrow_mut().log = log.clone();
     let tg = tools::telegram(&ui, policy, store.clone(), log.clone());
     let mut refresh_journal = journal(ui.get_language(), log);

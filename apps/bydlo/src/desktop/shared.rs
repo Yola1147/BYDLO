@@ -224,6 +224,11 @@ impl Desktop {
     }
 
     pub(super) fn show_profiles(&self, profiles: &Profiles, index: usize) {
+        let names = profiles
+            .subscription_names()
+            .map(slint::SharedString::from)
+            .collect::<Vec<_>>();
+        self.set_subscription_names(Rc::new(slint::VecModel::from(names)).into());
         let rows = profiles
             .labels()
             .map(|(name, protocol)| ProfileRow {

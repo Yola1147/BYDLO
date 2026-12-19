@@ -1058,3 +1058,35 @@ msgstr "Старая ссылка перестанет работать. Пос�
 msgctxt "Desktop"
 msgid "Confirm"
 msgstr "Подтвердить"
+
+msgctxt "Desktop"
+msgid "Subscription by URL"
+msgstr "Подписка по ссылке"
+
+msgctxt "Desktop"
+msgid "New subscription name"
+msgstr "Название новой подписки"
+
+msgctxt "Desktop"
+msgid "HTTPS URL"
+msgstr "Ссылка HTTPS"
+
+msgctxt "Desktop"
+msgid "Refresh"
+msgstr "Обновить"
+
+msgctxt "Desktop"
+msgid "Remove with servers"
+msgstr "Удалить с серверами"
+
+msgctxt "Desktop"
+msgid "Add"
+msgstr "Добавить"
+
+msgctxt "Desktop"
+msgid "Subscriptions updated."
+msgstr "Подписки обновлены."
+
+msgctxt "Desktop"
+msgid "Check the subscription name, HTTPS URL and server list. No changes were saved."
+msgstr "Проверьте название подписки, HTTPS-ссылку и список серверов. Изменения не сохранены."
