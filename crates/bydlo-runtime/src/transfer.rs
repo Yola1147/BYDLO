@@ -147,6 +147,7 @@ pub(crate) fn apply_with(
     let data = Subscription {
         profiles: contents.profiles,
         skipped: Vec::new(),
+        clash_warnings: Vec::new(),
     };
     match current.import_with(store, keys, data, active) {
         Ok((profiles, first)) => {

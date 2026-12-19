@@ -5,12 +5,14 @@ use crate::{
     storage::Store,
 };
 use bydlo_core::{
+    config_import::{Warning, clash},
     generate::amneziawg_conf,
     profile::{Credentials, ImportedProfile, Profile, Protocol, Secret},
-    tunnel_import::{Invalid, wireguard},
+    tunnel_import::{Invalid, WireGuard, wireguard, wireguard_link},
 };
 pub use bydlo_core::{
-    import::{Subscription, parse_qr_image, parse_subscription},
+    generate::Error as ConfigError,
+    import::{ImportError, Subscription, parse_qr_image, parse_subscription},
     openvpn,
 };
 use thiserror::Error;
@@ -19,6 +21,8 @@ use thiserror::Error;
 pub enum Error {
     #[error("no supported links or subscription")]
     Links,
+    #[error("unsupported profile options")]
+    UnsupportedOptions,
     #[error("invalid or unsupported AmneziaWG configuration")]
     AmneziaWg,
     #[error("OpenVPN file refused")]
@@ -32,9 +36,38 @@ pub enum Parsed {
     Login(Box<openvpn::Config>, Option<String>),
 }
 
+pub fn unsupported_options(error: &ImportError) -> bool {
+    matches!(error, ImportError::UnsupportedOptions)
+        || matches!(error, ImportError::Line { source, .. } if **source == ImportError::UnsupportedOptions)
+}
+
 /// Recognize tunnel files before link parsing. `name` is the file name without extension.
 pub fn parse_text(text: &str, name: Option<String>) -> Result<Parsed, Error> {
     let config = text.trim_start_matches('\u{feff}');
+    let trimmed = config.trim();
+    if !trimmed.contains(['\n', '\r'])
+        && trimmed
+            .split_once("://")
+            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("wireguard"))
+    {
+        return wireguard_link(trimmed)
+            .and_then(|wg| device_profile(wg, name))
+            .map(Parsed::Ready)
+            .map_err(|_| Error::AmneziaWg);
+    }
+    // Look for a mapping key, not a URL containing "proxies" or a file extension.
+    if config.lines().any(|line| {
+        let line = line.trim_start().trim_start_matches('{').trim_start();
+        line.split_once(':')
+            .is_some_and(|(key, _)| matches!(key.trim(), "proxies" | "\"proxies\"" | "'proxies'"))
+    }) {
+        let list = clash(config).map_err(|_| Error::Links)?;
+        return Ok(Parsed::Ready(Subscription {
+            profiles: list.profiles,
+            skipped: Vec::new(),
+            clash_warnings: list.warnings,
+        }));
+    }
     if config.lines().any(|line| {
         line.split('#')
             .next()
@@ -47,7 +80,13 @@ pub fn parse_text(text: &str, name: Option<String>) -> Result<Parsed, Error> {
     if !is_openvpn(config) {
         return parse_subscription(text)
             .map(Parsed::Ready)
-            .map_err(|_| Error::Links);
+            .map_err(|error| {
+                if unsupported_options(&error) {
+                    Error::UnsupportedOptions
+                } else {
+                    Error::Links
+                }
+            });
     }
     let config = openvpn::parse(config).map_err(|_| Error::OpenVpn)?;
     if config.needs_credentials() {
@@ -58,14 +97,22 @@ pub fn parse_text(text: &str, name: Option<String>) -> Result<Parsed, Error> {
         .map_err(|_| Error::OpenVpn)
 }
 
+/// Counts only. Never pass profile fields or parser input to a notice.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ImportReport {
+    pub invalid: usize,
+    pub duplicates: usize,
+    pub ignored_options: usize,
+    pub extra_sections: bool,
+}
+
 /// Outcome of [`add`].
 #[allow(missing_debug_implementations)]
 pub struct Added {
     pub profiles: Profiles,
     /// The profile to select: the first new one, or `active`.
     pub index: usize,
-    /// Invalid or duplicate entries were left out.
-    pub skipped: bool,
+    pub report: ImportReport,
 }
 
 /// Add `data` to `profiles`, in memory only without a `store`. `active` keeps the selected
@@ -76,7 +123,17 @@ pub fn add(
     data: Subscription,
     active: Option<usize>,
 ) -> Result<Added, ProfileError> {
-    let invalid = !data.skipped.is_empty();
+    let mut report = ImportReport {
+        invalid: data.skipped.len(),
+        ..Default::default()
+    };
+    for warning in &data.clash_warnings {
+        match warning {
+            Warning::Skipped(_) => report.invalid += 1,
+            Warning::Options(_) => report.ignored_options += 1,
+            Warning::ExtraSections => report.extra_sections = true,
+        }
+    }
     let count = data.profiles.len();
     let first = if let Some(store) = store {
         let (saved, index) = profiles.import(store, data, active)?;
@@ -85,8 +142,9 @@ pub fn add(
     } else {
         profiles.append(data)?
     };
+    report.duplicates = count.saturating_sub(profiles.labels().len() - first);
     Ok(Added {
-        skipped: invalid || profiles.labels().len() - first < count,
+        report,
         index: active.unwrap_or(first),
         profiles,
     })
@@ -94,7 +152,10 @@ pub fn add(
 
 /// Import a device profile without resolving peer names or exposing keys in metadata.
 pub fn amneziawg_import(text: &str, name: Option<String>) -> Result<Subscription, Invalid> {
-    let wg = wireguard(text)?;
+    device_profile(wireguard(text)?, name)
+}
+
+fn device_profile(wg: WireGuard, name: Option<String>) -> Result<Subscription, Invalid> {
     let (host, port) = wg.peers.first().ok_or(Invalid(1))?.endpoint.clone();
     Ok(Subscription {
         profiles: vec![ImportedProfile {
@@ -111,6 +172,7 @@ pub fn amneziawg_import(text: &str, name: Option<String>) -> Result<Subscription
             options: Secret::new(Vec::new()),
         }],
         skipped: Vec::new(),
+        clash_warnings: Vec::new(),
     })
 }
 
@@ -133,5 +195,6 @@ pub fn openvpn_import(
     Ok(Subscription {
         profiles: vec![config.into_profile(name)?],
         skipped: Vec::new(),
+        clash_warnings: Vec::new(),
     })
 }

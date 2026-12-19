@@ -66,13 +66,18 @@ class MainActivity : NativeActivity() {
     }
 
     @Suppress("unused")
-    fun saveTransfer(file: ByteArray): ByteArray {
+    fun saveTransfer(file: ByteArray): ByteArray = saveDocument(file, MIME, TransferProvider.NAME)
+
+    @Suppress("unused")
+    fun saveTheme(file: ByteArray): ByteArray = saveDocument(file, "application/json", "theme.json")
+
+    private fun saveDocument(file: ByteArray, mime: String, title: String): ByteArray {
         // Rust clears its array after the call; keep a copy until the user picks a place.
         saving = file.copyOf()
         val create = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(MIME)
-            .putExtra(Intent.EXTRA_TITLE, TransferProvider.NAME)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_TITLE, title)
         runOnUiThread { start(create, SAVE) }
         return ByteArray(0)
     }
@@ -158,7 +163,7 @@ class MainActivity : NativeActivity() {
         val uri = data?.data
         when (requestCode) {
             CONSENT -> if (resultCode == RESULT_OK) startVpn() else refuseVpn()
-            OPEN + CONFIG, OPEN + IMAGE, OPEN + TRANSFER ->
+            OPEN + CONFIG, OPEN + IMAGE, OPEN + TRANSFER, OPEN + THEME ->
                 if (resultCode == RESULT_OK && uri != null) {
                     read(uri, requestCode - OPEN, false)
                 } else {
@@ -210,7 +215,7 @@ class MainActivity : NativeActivity() {
     private fun read(uri: Uri, kind: Int, shared: Boolean) {
         Thread {
             val bytes = try {
-                contentResolver.openInputStream(uri)?.use { bounded(it) }
+                contentResolver.openInputStream(uri)?.use { bounded(it, if (kind == THEME) 4096 else LIMIT) }
             } catch (e: Exception) {
                 null
             }
@@ -229,12 +234,12 @@ class MainActivity : NativeActivity() {
     private fun opened(kind: Int, shared: Boolean, name: String, content: ByteArray): ByteArray =
         byteArrayOf(1, kind.toByte(), if (shared) 1 else 0) + name.toByteArray() + 0 + content
 
-    // At most LIMIT + 1 bytes: Rust rejects anything longer than LIMIT as too large.
-    private fun bounded(input: InputStream): ByteArray {
+    // At most limit + 1 bytes: Rust rejects anything longer than the limit as too large.
+    private fun bounded(input: InputStream, limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
-        while (out.size() <= LIMIT) {
-            val n = input.read(buffer, 0, minOf(buffer.size, LIMIT + 1 - out.size()))
+        while (out.size() <= limit) {
+            val n = input.read(buffer, 0, minOf(buffer.size, limit + 1 - out.size()))
             if (n < 0) break
             out.write(buffer, 0, n)
         }
@@ -252,6 +257,7 @@ class MainActivity : NativeActivity() {
         const val CONFIG = 0
         const val IMAGE = 1
         const val TRANSFER = 2
+        const val THEME = 3
         const val MIME = "application/octet-stream"
         // IMPORT_BYTES in bydlo-core.
         const val LIMIT = 8 * 1024 * 1024

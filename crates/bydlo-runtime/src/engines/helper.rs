@@ -106,6 +106,15 @@ async fn exchange(pipe: &mut Pipe, req: Request) -> Result<Response, Error> {
         .map_err(|_| Error::Process)?;
     decode(&body).map_err(|_| Error::Process)
 }
+/// Only report a verified build version. Never echo arbitrary text from a peer.
+static MATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn verified_version() -> Option<&'static str> {
+    MATCHED
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .then_some(crate::VERSION)
+}
+
 async fn handshake() -> Result<Option<Pipe>, Error> {
     let Some(mut pipe) = connect().await? else {
         return Ok(None);
@@ -117,8 +126,9 @@ async fn handshake() -> Result<Option<Pipe>, Error> {
         },
     )
     .await?;
-    if !matches!(hello,Response::Hello{protocol:PROTOCOL_VERSION,version} if version==crate::VERSION)
-    {
+    let matched = matches!(hello,Response::Hello{protocol:PROTOCOL_VERSION,version} if version==crate::VERSION);
+    MATCHED.store(matched, std::sync::atomic::Ordering::Relaxed);
+    if !matched {
         return Err(Error::Version);
     }
     Ok(Some(pipe))

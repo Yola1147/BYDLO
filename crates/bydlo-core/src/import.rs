@@ -23,6 +23,8 @@ pub enum ImportError {
     Base64,
     #[error("invalid UTF-8")]
     Encoding,
+    #[error("unsupported link options")]
+    UnsupportedOptions,
     #[error("invalid link")]
     Link,
     #[error("invalid host or port")]
@@ -322,6 +324,8 @@ pub struct SkippedLine {
 pub struct Subscription {
     pub profiles: Vec<ImportedProfile>,
     pub skipped: Vec<SkippedLine>,
+    /// Clash warnings refer to proxy positions rather than physical lines.
+    pub clash_warnings: Vec<crate::config_import::Warning>,
 }
 
 /// Import plain or base64 text. If every link fails, report the first failure.
@@ -341,6 +345,10 @@ pub fn parse_subscription(input: &str) -> Result<Subscription> {
             continue;
         }
         match parse_link(line) {
+            Ok(profile) if !crate::generate::supports_link(&profile) => skipped.push(SkippedLine {
+                number: i + 1,
+                error: E::UnsupportedOptions,
+            }),
             Ok(profile) => profiles.push(profile),
             Err(error) => skipped.push(SkippedLine {
                 number: i + 1,
@@ -355,7 +363,11 @@ pub fn parse_subscription(input: &str) -> Result<Subscription> {
             source: Box::new(first.error),
         });
     }
-    Ok(Subscription { profiles, skipped })
+    Ok(Subscription {
+        profiles,
+        skipped,
+        clash_warnings: Vec::new(),
+    })
 }
 
 /// Bound both the compressed input and the decoded raster before QR detection.

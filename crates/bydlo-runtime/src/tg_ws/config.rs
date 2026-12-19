@@ -192,6 +192,7 @@ pub fn domain_source<T: Transport + Send + 'static>(client: Arc<Mutex<Client<T>>
             Trigger::ScheduledProxyDomains,
             &Settings::default(),
             DOMAINS_URL,
+            DOMAINS_LIMIT,
         )
     })
 }
