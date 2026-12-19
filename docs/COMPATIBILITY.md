@@ -43,11 +43,12 @@
 | Функция | Windows | Linux | macOS | Android |
 |---|---|---|---|---|
 | Трей | ✅ | ✅ нужен StatusNotifierItem ⁹ | ✅ | ❌ вместо него уведомление ✅ ¹³ и плитка 🔜 |
+| Уменьшить анимацию | ✅ | ✅ | ✅ | ✅ |
 | Автозапуск | ✅ HKCU Run | ✅ XDG autostart | ✅ LaunchAgent | 🔜 «Постоянная VPN» |
 | Ключ хранилища секретов | ✅ Credential Manager | ✅ Secret Service | ✅ Keychain | ✅ Android Keystore |
 | Все движки платформы в архиве релиза, проверка SHA-256 перед первым запуском ([ADR-0013](adr/0013-bundled-engines.md)) | ✅ | ✅ | ✅ sing-box и Xray | ✅ движки внутри APK |
 | Загрузка движков из сети | ❌ не будет | ❌ не будет | ❌ не будет | ❌ не будет |
-| Установщик | ✅ Inno Setup, со службой helper | ✅ .deb, .rpm, Arch, Nix, AppImage ¹² | ✅ .pkg для Apple Silicon, со службой helper | 🔜 подписанный APK |
+| Установщик | ✅ Inno Setup, со службой helper | ✅ .deb, .rpm, Arch, Nix, AppImage ¹² | ✅ .pkg для Apple Silicon, со службой helper | 🔜 сборка релизного APK готова, нужен ключ подписи ([BUILD.md](BUILD.md#релизный-apk)) |
 | Привилегированный helper | ✅ служба Windows | ✅ только systemd ¹⁰ | ✅ launchd ² | ❌ не нужен: `VpnService` |
 | Миграция профилей из 0.4 | 🧩 | 🧩 | 🧩 | ❌ Android-версии 0.4 не было |
 | Перенос профилей в зашифрованном файле `.bydlo` | ✅ | ✅ | ✅ | ✅ выбор файла, «Поделиться», «Открыть с помощью» |

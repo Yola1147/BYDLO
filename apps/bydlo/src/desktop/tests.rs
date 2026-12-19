@@ -95,11 +95,17 @@ fn mock_desktop_session() {
         language: Some(AppLanguage::En),
         theme: Theme::Dark,
         accent: Accent::JADE,
+        reduce_motion: true,
         ..Settings::default()
     };
     ui.configure(&imported).unwrap();
     assert_eq!(ui.get_status(), "Disconnected");
     assert_eq!(ui.prefs(), imported);
+    let metrics = ui.global::<super::generated::Metrics>();
+    assert_eq!(metrics.get_motion_scale(), 0.0);
+    ui.set_reduce_motion(false);
+    assert_eq!(metrics.get_motion_scale(), 1.0);
+    assert!(!ui.prefs().reduce_motion);
     assert_eq!(ui.get_app_version(), bydlo_runtime::VERSION);
     ui.set_nix_package(true);
     assert!(ui.get_nix_update().contains("To update"));

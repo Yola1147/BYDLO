@@ -143,6 +143,8 @@ and runs the Rust tests for the Android targets, never the `VpnService` or engin
 
 - User-facing documentation is written in **Russian**: `README.md`, `THIRD_PARTY_NOTICES.md`, everything in `docs/`,
   and README files inside the repository. Keep names of tools, protocols, commands and code identifiers as they are.
+- English translations are allowed in `README.en.md` and `CONTRIBUTING.en.md`. The Russian originals are authoritative.
+  Whenever an original changes, update its existing English translation in the same PR.
 - This file (`AGENTS.md`) and `.claude/` stay in English (agent configuration). Code comments and commit messages stay in English.
 - Screenshots in `docs/` show the Russian UI in Mock Mode.
 
