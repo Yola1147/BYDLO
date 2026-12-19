@@ -1,4 +1,4 @@
-//! Android preview of the shared Slint window.
+//! Android application: the shared Slint window and the native side of `TunnelService`.
 #![cfg(any(target_os = "android", test))]
 
 use bydlo_runtime::{
@@ -21,16 +21,21 @@ mod generated {
 use generated::{Desktop, Phase, ProfileRow};
 
 mod transfer;
+#[cfg(target_os = "android")]
+mod vpn;
 
-/// Saved profiles and `.bydlo` transfer (ADR-0014). The preview connects only the mock
-/// engine, but it keeps imported profiles in the app's private storage with the secret store
-/// key in Android Keystore. Returns the timer that must live as long as the window.
+/// Saved profiles and `.bydlo` transfer (ADR-0014). Profiles are kept in the app's private
+/// storage with the secret store key in Android Keystore, in Mock Mode too. Returns the profiles
+/// and the timer that must live as long as the window.
 #[cfg(target_os = "android")]
 fn storage(
     ui: &Desktop,
     store: bydlo_runtime::storage::Store,
     documents: std::rc::Rc<dyn transfer::Documents>,
-) -> Option<slint::Timer> {
+) -> Option<(
+    std::rc::Rc<RefCell<bydlo_runtime::profiles::Profiles>>,
+    slint::Timer,
+)> {
     use bydlo_runtime::profiles::Profiles;
     let profiles = match Profiles::load(&store) {
         Ok(profiles) => profiles,
@@ -42,28 +47,21 @@ fn storage(
     if profiles.labels().next().is_some() {
         transfer::show_profiles(ui, &profiles);
     }
-    Some(transfer::bind(
-        ui,
-        std::sync::Arc::new(store),
-        std::rc::Rc::new(RefCell::new(profiles)),
-        documents,
-    ))
+    let profiles = std::rc::Rc::new(RefCell::new(profiles));
+    let store = std::sync::Arc::new(store);
+    let timer = transfer::bind(ui, store, profiles.clone(), documents);
+    Some((profiles, timer))
 }
 
-fn preview(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
-    if policy.engine_mode() != EngineMode::Mock {
-        return Err(slint::PlatformError::Other("Mock Mode required".into()));
-    }
+/// The window. In Mock Mode the connect button only simulates a connection.
+fn window(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
     let ui = Desktop::new()?;
+    let mock = policy.engine_mode() == EngineMode::Mock;
     ui.set_preview(true);
-    ui.set_mock(true);
+    ui.set_vpn_only(true);
+    ui.set_mock(mock);
     ui.set_safe(policy.is_safe_dev());
     ui.set_app_version(bydlo_runtime::VERSION.into());
-    ui.set_profiles(ModelRc::new(VecModel::from(vec![ProfileRow {
-        name: "BYDLO".into(),
-        protocol: "MOCK".into(),
-    }])));
-    ui.set_selected(0);
     let weak = ui.as_weak();
     ui.on_select_language(move |language| {
         let Some(ui) = weak.upgrade() else { return };
@@ -78,6 +76,18 @@ fn preview(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
         }
     });
     ui.invoke_select_language(generated::Language::Ru);
+    if mock {
+        simulate(&ui);
+    }
+    Ok(ui)
+}
+
+fn simulate(ui: &Desktop) {
+    ui.set_profiles(ModelRc::new(VecModel::from(vec![ProfileRow {
+        name: "BYDLO".into(),
+        protocol: "MOCK".into(),
+    }])));
+    ui.set_selected(0);
     let engine = RefCell::new(MockEngine::default());
     let weak = ui.as_weak();
     ui.on_toggle(move || {
@@ -95,7 +105,6 @@ fn preview(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
             Phase::Idle
         });
     });
-    Ok(ui)
 }
 
 // NativeActivity loads this cdylib via JNI. android-activity requires this unique symbol.
@@ -103,17 +112,22 @@ fn preview(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    // Storage and the secret store report their own errors when opened.
+    let ready = bydlo_runtime::init_android(&app).is_ok();
     if slint::android::init(app).is_err() {
         return;
     }
-    // Storage and the secret store report their own errors when opened.
-    let ready = bydlo_runtime::init_android().is_ok();
-    if let Ok(ui) = preview(SafetyPolicy::from_process()) {
+    let policy = SafetyPolicy::from_process();
+    if let Ok(ui) = window(policy) {
         let store = ready
             .then(bydlo_runtime::storage::Store::local)
             .and_then(Result::ok);
-        let _timer =
+        let saved =
             store.and_then(|store| storage(&ui, store, std::rc::Rc::new(transfer::Activity)));
+        let _timer = match &saved {
+            Some((profiles, _)) if !ui.get_mock() => Some(vpn::bind(&ui, profiles.clone())),
+            _ => None,
+        };
         let _ = ui.run();
     }
 }
@@ -139,13 +153,17 @@ mod tests {
     }
 
     #[test]
-    fn preview_requires_mock_and_navigates_while_connected() {
+    fn mock_window_simulates_and_navigates_while_connected() {
         platform();
-        assert!(preview(SafetyPolicy::from_sources(|_| None, [] as [&str; 0])).is_err());
-        let ui = preview(SafetyPolicy::from_sources(|_| None, ["--mock"])).unwrap();
+        // Outside Mock Mode nothing is simulated and there is no profile to connect.
+        let ui = window(SafetyPolicy::from_sources(|_| None, [] as [&str; 0])).unwrap();
+        assert!(!ui.get_mock() && !ui.get_can_toggle());
+        ui.invoke_toggle();
+        assert_eq!(ui.get_phase(), Phase::Idle);
+        let ui = window(SafetyPolicy::from_sources(|_| None, ["--mock"])).unwrap();
         ui.window().set_size(slint::LogicalSize::new(390., 780.));
         ui.show().unwrap();
-        assert!(ui.get_mock() && ui.get_can_toggle());
+        assert!(ui.get_mock() && ui.get_can_toggle() && ui.get_device_active());
         assert_eq!(ui.get_language(), generated::Language::Ru);
         ui.invoke_select_language(generated::Language::En);
         assert_eq!(ui.get_language(), generated::Language::En);

@@ -20,7 +20,7 @@ mod jni_keystore;
 #[cfg(target_os = "android")]
 pub(crate) use jni_keystore::files_directory;
 #[cfg(target_os = "android")]
-pub use jni_keystore::{OsKeyring, init};
+pub use jni_keystore::{OsKeyring, init, request_vpn};
 
 /// Name of the wrapped vault key in the files directory.
 pub const WRAPPED_KEY: &str = "vault-key.wrapped";

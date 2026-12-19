@@ -117,6 +117,29 @@ pub fn windows_tun(input: &str, session: u64) -> Result<Secret<String>> {
     Ok(Secret::new(doc.to_string()))
 }
 
+/// Interface settings for `VpnService.Builder`, one `key value` line each. They match the
+/// document of [`android_tun`]. All traffic goes to the engine, which sends local networks and
+/// excluded domains directly.
+pub const ANDROID_VPN: &str = "mtu 1500
+address 172.19.0.1 30
+address fdfe:dcba:9876::1 126
+dns 1.1.1.1
+route 0.0.0.0 0
+route :: 0
+";
+
+/// Android device document for sing-box. `VpnService` owns the interface, routes and DNS and
+/// keeps the app itself outside the VPN, so the engine looks up the proxy server directly.
+pub fn android_tun(input: &str) -> Result<Secret<String>> {
+    let mut doc = rebuild(Engine::SingBox, input)?;
+    let tun = &mut doc["inbounds"][0];
+    tun["mtu"] = json!(1500);
+    tun["dns_mode"] = json!("disabled");
+    // Same tag, so `default_domain_resolver` keeps pointing at it.
+    doc["dns"]["servers"] = json!([{"type":"udp","tag":"local","server":DEVICE_DNS.to_string()}]);
+    Ok(Secret::new(doc.to_string()))
+}
+
 fn valid_xray_outbound(o: &Value) -> bool {
     let Some(kind) = o["protocol"].as_str() else {
         return false;
@@ -361,6 +384,30 @@ mod tests {
     fn sample(engine: Engine, link: &str, routing: Routing<'_>) -> Secret<String> {
         let p = crate::import::parse_link(link).unwrap();
         generate(engine, &p, Mode::Tun, routing).unwrap()
+    }
+
+    #[test]
+    fn android_document_matches_the_vpn_interface() {
+        for routing in [Routing::All, Routing::EXCEPT_RUSSIAN] {
+            let input = sample(Engine::SingBox, "https://u:p@example.org:443", routing);
+            let checked = android_tun(input.expose()).unwrap();
+            let doc: Value = serde_json::from_str(checked.expose()).unwrap();
+            let tun = &doc["inbounds"][0];
+            assert_eq!(tun["auto_route"], false);
+            assert!(tun.get("interface_name").is_none());
+            let mut expected = format!("mtu {}\n", tun["mtu"]);
+            for address in tun["address"].as_array().unwrap() {
+                let address = address.as_str().unwrap().replace('/', " ");
+                expected += &format!("address {address}\n");
+            }
+            let dns = doc["dns"]["servers"][0]["server"].as_str().unwrap();
+            expected += &format!("dns {dns}\nroute 0.0.0.0 0\nroute :: 0\n");
+            assert_eq!(ANDROID_VPN, expected);
+            // A checked document is not a generated one and cannot be replayed.
+            assert!(android_tun(checked.expose()).is_err());
+        }
+        let xray = sample(Engine::Xray, "https://u:p@example.org:443", Routing::All);
+        assert!(android_tun(xray.expose()).is_err());
     }
 
     #[test]

@@ -1,0 +1,140 @@
+//! The connect button outside Mock Mode, and the native methods of `Native.kt`.
+use super::generated::{Desktop, Notice, Phase};
+use bydlo_runtime::{
+    Routing, engines,
+    profiles::Profiles,
+    vpn::{self, Error, Status},
+};
+use jni::{
+    EnvUnowned,
+    errors::ThrowRuntimeExAndDefault,
+    objects::JObject,
+    sys::{jboolean, jint},
+};
+use slint::ComponentHandle;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
+
+/// Wire the connect button to the VPN connection of this process. It may already be running
+/// from an earlier window. Returns the timer that follows it; keep it as long as the window.
+pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Timer {
+    ui.set_received("—".into());
+    ui.set_sent("—".into());
+    let shown = Rc::new(Cell::new(None));
+    let last = shown.clone();
+    let refresh = move |ui: &Desktop| {
+        let status = vpn::status();
+        if let Status::Connected { since } = status {
+            let t = since.elapsed().as_secs();
+            ui.set_elapsed(format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60).into());
+        }
+        if last.replace(Some(status)) == Some(status) {
+            return;
+        }
+        ui.set_phase(match status {
+            Status::Idle | Status::Failed(_) => Phase::Idle,
+            Status::Connecting => Phase::Connecting,
+            Status::Connected { .. } => Phase::Connected,
+            Status::Stopping => Phase::Stopping,
+        });
+        if let Status::Failed(error) = status {
+            ui.set_notice(notice(error));
+        }
+    };
+    refresh(ui);
+
+    let weak = ui.as_weak();
+    ui.on_toggle(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_phase() != Phase::Idle {
+            vpn::disconnect();
+            return;
+        }
+        let Ok(index) = usize::try_from(ui.get_selected()) else {
+            return;
+        };
+        ui.set_notice(Notice::None);
+        let routing = if ui.get_except_ru() {
+            Routing::EXCEPT_RUSSIAN
+        } else {
+            Routing::All
+        };
+        vpn::connect(&profiles.borrow(), index, routing);
+        // Show the same failure again after another attempt.
+        shown.set(None);
+    });
+
+    let weak = ui.as_weak();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(250),
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui);
+            }
+        },
+    );
+    timer
+}
+
+fn notice(error: Error) -> Notice {
+    match error {
+        Error::Permission => Notice::VpnPermission,
+        Error::Engine(engines::Error::Safety(_)) => Notice::SafetyLock,
+        Error::Engine(engines::Error::Config(_)) => Notice::ProtocolUnsupported,
+        Error::Engine(_) | Error::Interface => Notice::ConnectionFailed,
+    }
+}
+
+/// Interface settings, or null if no connection waits for the interface.
+#[allow(unsafe_code, non_snake_case)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_bydlo_preview_Native_begin<'l>(
+    mut env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+) -> JObject<'l> {
+    env.with_env(|env| -> jni::errors::Result<_> {
+        Ok(match vpn::begin() {
+            Some(settings) => env.new_string(settings)?.into(),
+            None => JObject::null(),
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[allow(unsafe_code, non_snake_case)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_bydlo_preview_Native_run<'l>(
+    _env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+    tun: jint,
+) -> jboolean {
+    vpn::run(tun)
+}
+
+#[allow(unsafe_code, non_snake_case)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_bydlo_preview_Native_watch<'l>(
+    _env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+) {
+    vpn::watch();
+}
+
+#[allow(unsafe_code, non_snake_case)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_bydlo_preview_Native_end<'l>(
+    _env: EnvUnowned<'l>,
+    _this: JObject<'l>,
+    reason: jint,
+) {
+    vpn::end(match reason {
+        1 => Some(Error::Permission),
+        2 => Some(Error::Interface),
+        _ => None,
+    });
+}

@@ -18,6 +18,8 @@ zeroize = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["backend-android-activity-06"] }
+# Native methods of TunnelService. Already in the build through Slint and bydlo-platform.
+jni = "0.22.4"
 
 [build-dependencies]
 slint-build = "1.19.1"

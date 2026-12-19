@@ -1,8 +1,12 @@
 package org.bydlo.preview
 
+import android.Manifest
 import android.app.NativeActivity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.system.Os
@@ -18,8 +22,10 @@ class MainActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // NativeActivity loads Slint through JNI in super.onCreate.
-        Os.setenv("BYDLO_SAFE_DEV", "1", true)
-        Os.setenv("BYDLO_MOCK", "1", true)
+        if (BuildConfig.MOCK) {
+            Os.setenv("BYDLO_SAFE_DEV", "1", true)
+            Os.setenv("BYDLO_MOCK", "1", true)
+        }
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) received(intent)
     }
@@ -73,11 +79,60 @@ class MainActivity : NativeActivity() {
     fun takeTransfer(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray =
         results.poll() ?: ByteArray(0)
 
+    // Called from Rust after its safety check. Android asks for the VPN consent once.
+    @Suppress("unused")
+    fun connectVpn(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
+            } else {
+                prepareVpn()
+            }
+        }
+        return ByteArray(0)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // The VPN also works without the notification.
+        if (requestCode == NOTIFY) prepareVpn()
+    }
+
+    private fun prepareVpn() {
+        val consent = try {
+            VpnService.prepare(this)
+        } catch (e: RuntimeException) {
+            // Some devices have no VPN support or forbid it by policy.
+            return refuseVpn()
+        }
+        if (consent == null) return startVpn()
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(consent, CONSENT)
+        } catch (e: ActivityNotFoundException) {
+            refuseVpn()
+        }
+    }
+
+    private fun startVpn() {
+        try {
+            startForegroundService(Intent(this, TunnelService::class.java).setAction(TunnelService.CONNECT))
+        } catch (e: RuntimeException) {
+            Thread { Native.end(Native.INTERFACE) }.start()
+        }
+    }
+
+    private fun refuseVpn() {
+        Thread { Native.end(Native.PERMISSION) }.start()
+    }
+
     private fun start(intent: Intent, request: Int) {
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, request)
-        } catch (e: android.content.ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
             if (request == SAVE) saving = null
             results.add(byteArrayOf(if (request == SAVE) 3 else 4))
         }
@@ -89,6 +144,7 @@ class MainActivity : NativeActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         when (requestCode) {
+            CONSENT -> if (resultCode == RESULT_OK) startVpn() else refuseVpn()
             OPEN -> if (resultCode == RESULT_OK && uri != null) read(uri) else results.add(byteArrayOf(5))
             SAVE -> {
                 val file = saving
@@ -150,6 +206,8 @@ class MainActivity : NativeActivity() {
     private companion object {
         const val OPEN = 1
         const val SAVE = 2
+        const val CONSENT = 3
+        const val NOTIFY = 4
         const val MIME = "application/octet-stream"
         // IMPORT_BYTES in bydlo-core.
         const val LIMIT = 8 * 1024 * 1024

@@ -7,9 +7,15 @@
 
 Проект `apps/bydlo-android` собирает отдельное приложение `org.bydlo.preview` для
 Android 8.0 и новее (API 26). В одном отладочном APK находятся библиотеки для
-`arm64-v8a` и `x86_64`. Работают общий экран Slint и имитация подключения через
-`MockEngine`. В манифесте нет разрешения на доступ к сети и службы VPN.
-Реальные подключения в эту сборку не входят.
+`arm64-v8a` и `x86_64`. Есть два варианта, оба с отладочной подписью:
+
+- `debug` — Mock Mode: общий экран Slint и имитация подключения через `MockEngine`. Приложение само включает
+  `BYDLO_SAFE_DEV` и `BYDLO_MOCK`, разрешения на доступ к сети нет.
+- `device` — настоящие подключения через `VpnService` и sing-box для ручной проверки мейнтейнером по
+  [TESTING.md](TESTING.md#android-vpn-через-sing-box-677). Нужна библиотека движков. CI собирает этот вариант
+  и сохраняет APK как артефакт `bydlo-android-device`, но никогда не запускает.
+
+Релизного варианта с подписью мейнтейнера пока нет (#676).
 
 Движки собираются отдельно, на Linux с тем же NDK ([ADR-0016](adr/0016-android-go-engines.md)):
 
@@ -46,7 +52,7 @@ gradle -p apps/bydlo-android assembleDebug
 ```
 
 Gradle вызывает Cargo для обеих архитектур и кладёт APK в
-`apps/bydlo-android/build/outputs/apk/debug/`. Для первой сборки нужен доступ
+`apps/bydlo-android/build/outputs/apk/debug/`. Вариант `device` собирает задача `assembleDevice`. Для первой сборки нужен доступ
 к репозиториям Gradle, Google Maven, Maven Central, crates.io и релизам Skia.
 Тест интерфейса на компьютере запускается в том же окружении командой
 `cargo test --locked -p bydlo-android --lib`. Он не требует SDK или эмулятора.

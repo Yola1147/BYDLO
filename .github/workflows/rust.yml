@@ -124,21 +124,38 @@ jobs:
         run: |
           source scripts/env.sh
           python3 components/android-engines/build.py .tmp/android-engines
-      - name: Assemble and verify the preview APK
+      - name: Assemble and verify the APKs without running them
         run: |
           source scripts/env.sh
           export BYDLO_ANDROID_ENGINES="$PWD/.tmp/android-engines/jniLibs"
           export GRADLE_USER_HOME="$PWD/.tmp/gradle-home"
-          .tmp/gradle-9.1.0/bin/gradle --no-daemon -p apps/bydlo-android assembleDebug
-          apk=(apps/bydlo-android/build/outputs/apk/debug/*.apk)
-          test "${#apk[@]}" -eq 1
+          .tmp/gradle-9.1.0/bin/gradle --no-daemon --stacktrace -p apps/bydlo-android assembleDebug assembleDevice
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/apksigner" verify "$apk"
-          "$tools/aapt" dump permissions "$apk" > .tmp/apk-permissions
-          if grep -q 'android.permission.INTERNET' .tmp/apk-permissions; then exit 1; fi
-          for abi in arm64-v8a x86_64; do
-            unzip -t "$apk" "lib/$abi/libbydlo_android.so" "lib/$abi/libbydlo-engines.so"
+          nm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for variant in debug device; do
+            apk=(apps/bydlo-android/build/outputs/apk/$variant/*.apk)
+            test "${#apk[@]}" -eq 1
+            "$tools/apksigner" verify "$apk"
+            "$tools/aapt" dump permissions "$apk" > ".tmp/permissions-$variant"
+            for abi in arm64-v8a x86_64; do
+              unzip -t "$apk" "lib/$abi/libbydlo_android.so" "lib/$abi/libbydlo-engines.so"
+              unzip -p "$apk" "lib/$abi/libbydlo_android.so" > .tmp/app.so
+              "$nm" -D --defined-only .tmp/app.so > .tmp/symbols
+              for method in begin run watch end; do
+                grep -q " Java_org_bydlo_preview_Native_$method\$" .tmp/symbols
+              done
+            done
           done
+          # Mock Mode must not be able to use the network.
+          if grep -q 'android.permission.INTERNET' .tmp/permissions-debug; then exit 1; fi
+          grep -q 'android.permission.INTERNET' .tmp/permissions-device
+      - name: Keep the test APK for the manual check
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bydlo-android-device
+          path: apps/bydlo-android/build/outputs/apk/device/*.apk
+          if-no-files-found: error
+          retention-days: 14
 
   deny:
     name: cargo deny

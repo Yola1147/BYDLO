@@ -1,49 +1,53 @@
-//! JNI bridge to the activity: `getFilesDir()` and the Android Keystore wrap and unwrap
-//! methods of `org.bydlo.preview.MainActivity`. The activity is reached through the global
-//! reference that android-activity publishes in `ndk-context`; no class lookup is needed.
+//! JNI bridge to the activity: `getFilesDir()`, the Android Keystore wrap and unwrap methods
+//! of `org.bydlo.preview.MainActivity`, document requests and the VPN request.
 use super::{WRAPPED_KEY, Wrap, WrappedKey};
 use crate::{KeyStore, KeyringUnavailable};
+use android_activity::AndroidApp;
 use jni::{
     Env, JavaVM, jni_sig, jni_str,
     objects::{JByteArray, JObject, JString, JValue},
     refs::Global,
     strings::JNIStr,
 };
-use std::{path::PathBuf, sync::OnceLock};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
 use zeroize::Zeroizing;
-
-struct Activity {
-    vm: JavaVM,
-    object: Global<JObject<'static>>,
-}
 
 struct Context {
     files: PathBuf,
-    activity: Activity,
+    vm: JavaVM,
+    activity: Global<JObject<'static>>,
 }
 
-static CONTEXT: OnceLock<Context> = OnceLock::new();
+// Android may destroy the activity and create a new one in the same process.
+static CONTEXT: Mutex<Option<Arc<Context>>> = Mutex::new(None);
 
-/// Reads the files directory and keeps a reference to the activity. Call once from
-/// `android_main` before the runtime opens its store; later calls change nothing.
-pub fn init() -> Result<(), KeyringUnavailable> {
-    if CONTEXT.get().is_some() {
-        return Ok(());
-    }
-    let context = ndk_context::android_context();
-    if context.vm().is_null() || context.context().is_null() {
+fn context() -> Result<Arc<Context>, KeyringUnavailable> {
+    CONTEXT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .ok_or(KeyringUnavailable)
+}
+
+/// Reads the files directory and keeps a reference to the activity. Call from every
+/// `android_main` before the runtime opens its store: the new activity replaces the old one.
+/// `ndk-context` cannot be used here because it holds the `Application` object.
+pub fn init(app: &AndroidApp) -> Result<(), KeyringUnavailable> {
+    if app.vm_as_ptr().is_null() || app.activity_as_ptr().is_null() {
         return Err(KeyringUnavailable);
     }
-    // SAFETY: android-activity initialises ndk-context with the process JavaVM before
-    // `android_main` runs, and the pointer stays valid for the life of the process.
+    // SAFETY: the pointer is the JavaVM of this process and stays valid until it ends.
     #[allow(unsafe_code)]
-    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
-    let (files, object) = vm
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let (files, activity) = vm
         .attach_current_thread(|env| -> jni::errors::Result<_> {
-            // SAFETY: ndk-context holds a global reference to the activity for the life of
-            // the process; it is valid on every thread.
+            // SAFETY: a global reference owned by `app`, which outlives this call. `JObject`
+            // does not delete it; a new global reference is kept below.
             #[allow(unsafe_code)]
-            let activity = unsafe { JObject::from_raw(env, context.context().cast()) };
+            let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
             let files = env
                 .call_method(
                     &activity,
@@ -64,34 +68,36 @@ pub fn init() -> Result<(), KeyringUnavailable> {
             Ok((PathBuf::from(path), env.new_global_ref(&activity)?))
         })
         .map_err(|_| KeyringUnavailable)?;
-    let _ = CONTEXT.set(Context {
+    *CONTEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Context {
         files,
-        activity: Activity { vm, object },
-    });
+        vm,
+        activity,
+    }));
     Ok(())
+}
+
+/// Ask the activity for the VPN consent and then start `TunnelService`.
+pub fn request_vpn() -> Result<(), KeyringUnavailable> {
+    call(jni_str!("connectVpn"), &[]).map(drop)
 }
 
 /// Call a `byte[] name(byte[])` method of the activity.
 pub(super) fn call(method: &JNIStr, input: &[u8]) -> Result<Vec<u8>, KeyringUnavailable> {
-    CONTEXT
-        .get()
-        .ok_or(KeyringUnavailable)?
-        .activity
-        .call(method, input)
+    context()?.call(method, input)
 }
 
 pub(crate) fn files_directory() -> Option<PathBuf> {
-    CONTEXT.get().map(|context| context.files.clone())
+    context().ok().map(|context| context.files.clone())
 }
 
-impl Activity {
+impl Context {
     fn call(&self, method: &JNIStr, input: &[u8]) -> Result<Vec<u8>, KeyringUnavailable> {
         self.vm
             .attach_current_thread(|env: &mut Env| -> jni::errors::Result<Vec<u8>> {
                 let input = env.byte_array_from_slice(input)?;
                 let output = env
                     .call_method(
-                        self.object.as_obj(),
+                        self.activity.as_obj(),
                         method,
                         jni_sig!("([B)[B"),
                         &[JValue::Object(&input)],
@@ -111,7 +117,7 @@ impl Activity {
     }
 }
 
-impl Wrap for &'static Activity {
+impl Wrap for Arc<Context> {
     fn wrap(&self, key: &[u8]) -> Result<Vec<u8>, KeyringUnavailable> {
         self.call(jni_str!("wrapVaultKey"), key)
     }
@@ -126,12 +132,9 @@ impl Wrap for &'static Activity {
 pub struct OsKeyring;
 
 impl OsKeyring {
-    fn store() -> Result<WrappedKey<&'static Activity>, KeyringUnavailable> {
-        let context = CONTEXT.get().ok_or(KeyringUnavailable)?;
-        Ok(WrappedKey::new(
-            context.files.join(WRAPPED_KEY),
-            &context.activity,
-        ))
+    fn store() -> Result<WrappedKey<Arc<Context>>, KeyringUnavailable> {
+        let context = context()?;
+        Ok(WrappedKey::new(context.files.join(WRAPPED_KEY), context))
     }
 }
 

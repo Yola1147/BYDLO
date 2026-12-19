@@ -15,13 +15,28 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.9.0-mock"
+        versionName = "0.9.0-dev"
         ndk { abiFilters += targets.keys }
+    }
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        // Mock Mode and the safety lock, without the INTERNET permission.
+        debug {
+            buildConfigField("boolean", "MOCK", "true")
+            manifestPlaceholders["label"] = "BYDLO · MOCK"
+        }
+        // Real connections for the maintainer's manual test. Agents and CI only build it.
+        create("device") {
+            initWith(getByName("debug"))
+            versionNameSuffix = "-device"
+            buildConfigField("boolean", "MOCK", "false")
+            manifestPlaceholders["label"] = "BYDLO · TEST"
+        }
     }
     sourceSets["main"].jniLibs.directories.add(libraries.absolutePath)
 }
 
-// The preview has no production entry point, signing configuration or real adapters.
+// No production configuration and signing yet (#676).
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
     it.enable = false
 }
