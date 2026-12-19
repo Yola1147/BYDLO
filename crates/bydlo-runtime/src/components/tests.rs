@@ -18,6 +18,24 @@ fn fixture(bytes: &[u8]) -> Package {
     c
 }
 #[test]
+fn component_writers_exclude_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let bytes = zip(&[("xray.exe", "test")]);
+    let package = fixture(&bytes);
+    let lock = component_lock(data).unwrap();
+    assert!(matches!(
+        package.install(data, &bytes),
+        Err(Error::Storage(_))
+    ));
+    assert!(matches!(package.remove(data), Err(Error::Storage(_))));
+    drop(lock);
+    let binary = package.install(data, &bytes).unwrap();
+    assert_eq!(package.install(data, &bytes).unwrap(), binary);
+    assert_eq!(fs::read(binary.path()).unwrap(), b"test");
+}
+
+#[test]
 fn offline_install_update_and_remove_are_scoped() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");

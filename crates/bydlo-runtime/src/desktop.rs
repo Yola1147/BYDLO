@@ -298,6 +298,31 @@ mod tests {
         assert!(!state.contains(key) && !state.contains("PrivateKey"));
     }
 
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn component_install_allows_settings_and_profile_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        let keys = Keys::default();
+        let _lock = crate::components::component_lock(dir.path()).unwrap();
+        store
+            .save_desktop(Settings {
+                tray: true,
+                ..Settings::default()
+            })
+            .unwrap();
+        let batch = parse_subscription("socks://example.org:1080#Home").unwrap();
+        Profiles::read_or_append(&store, &keys, Some(batch), None).unwrap();
+        let crate::storage::Loaded::Current(state) = store.load().unwrap() else {
+            panic!("expected readable settings after import");
+        };
+        assert!(state.settings.tray);
+        assert_eq!(
+            Profiles::load_with(&store, &keys).unwrap().labels().len(),
+            1
+        );
+    }
+
     #[test]
     fn batch_import_roundtrips_and_refuses_missing_keys_or_damaged_state() {
         let dir = tempfile::tempdir().unwrap();

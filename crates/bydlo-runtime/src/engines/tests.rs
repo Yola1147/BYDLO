@@ -278,7 +278,7 @@ async fn guardian_stops_the_engine_when_the_helper_connection_is_lost() {
     confirm.send(()).unwrap();
     let result = guardian::supervise(
         &mut runner,
-        local(&profile(), &tmp).prepare().unwrap(),
+        local(&profile(), &tmp).prepare().await.unwrap(),
         exit,
         Vec::new(),
         Some((&mut network, rx)),
@@ -296,7 +296,7 @@ async fn guardian_keeps_tray_session_and_rolls_back_on_owner_loss_or_each_crash(
     let mut network = Network::default();
     let mut runner = Fake::default();
     for attempt in 1..=4 {
-        let plan = local(&p, &tmp).prepare().unwrap();
+        let plan = local(&p, &tmp).prepare().await.unwrap();
         let (owner, exit) = oneshot::channel();
         let (confirm, rx) = oneshot::channel();
         confirm.send(()).unwrap();
@@ -333,7 +333,7 @@ async fn cancelled_owner_cannot_confirm_delayed_proxy_activation() {
             hang_start: pending,
             ..Default::default()
         };
-        let plan = local(&p, &tmp).prepare().unwrap();
+        let plan = local(&p, &tmp).prepare().await.unwrap();
         let (owner, exit) = oneshot::channel();
         let (confirm, rx) = oneshot::channel();
         let mut task = Box::pin(guardian::supervise(
@@ -436,7 +436,7 @@ async fn partial_proxy_activation_is_reverted_before_returning() {
     confirm.send(()).unwrap();
     let result = guardian::supervise(
         &mut runner,
-        local(&p, &tmp).prepare().unwrap(),
+        local(&p, &tmp).prepare().await.unwrap(),
         exit,
         Vec::new(),
         Some((&mut network, rx)),
