@@ -855,9 +855,14 @@ export component Desktop inherits Window {
                                         root.confirm-delete = false;
                                         root.editing = i;
                                     }
-                                    Text {
-                                        text: "⋯"; color: root.muted; font-size: 21px;
-                                        vertical-alignment: center; horizontal-alignment: center;
+                                    // Keep the edit affordance visible even without a midline ellipsis glyph.
+                                    HorizontalLayout {
+                                        alignment: center; spacing: 3px;
+                                        for dot in 3 : Rectangle {
+                                            width: 4px; height: 4px; border-radius: 2px;
+                                            y: (parent.height - self.height) / 2;
+                                            background: root.muted;
+                                        }
                                     }
                                 }
                             }
