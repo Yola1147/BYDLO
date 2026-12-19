@@ -7,6 +7,7 @@ mod desktop;
 mod tray;
 
 use bydlo_runtime::{
+    migration::{self, MigrationError, Report},
     recovery::{self, Error, Resource},
     safety::SafetyPolicy,
 };
@@ -30,7 +31,7 @@ fn main() -> std::process::ExitCode {
     // Check before automatic recovery, user storage and display initialization.
     start_desktop(bydlo_runtime::desktop::is_linux_root(), || {
         if action.as_deref() == Some("migrate-0.4".as_ref()) {
-            return migrate(args.collect::<Vec<_>>().as_slice());
+            return migrate(&args.collect::<Vec<_>>(), migration::local);
         }
         if action.is_none() {
             recover(policy, false);
@@ -45,8 +46,10 @@ fn main() -> std::process::ExitCode {
     })
 }
 
-fn migrate(args: &[std::ffi::OsString]) -> ExitCode {
-    use bydlo_runtime::migration::{self, MigrationError};
+fn migrate(
+    args: &[std::ffi::OsString],
+    run: impl FnOnce(bool) -> Result<Option<Report>, MigrationError>,
+) -> ExitCode {
     let confirm = match args {
         [] => false,
         [arg] if arg == "--confirm" => true,
@@ -55,7 +58,7 @@ fn migrate(args: &[std::ffi::OsString]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match migration::local(confirm) {
+    match run(confirm) {
         Ok(None) => println!(
             "Найдены данные 0.4. Скопировать профили и язык, если он ещё не выбран?\n\
              Found 0.4 data. Copy profiles and language if unset?\n\
@@ -163,6 +166,30 @@ fn recover(policy: SafetyPolicy, manual: bool) -> ExitCode {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+
+    #[test]
+    fn migration_requires_explicit_confirmation() {
+        assert_eq!(
+            migrate(&[], |confirm| {
+                assert!(!confirm);
+                Ok(None)
+            }),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            migrate(&["--confirm".into()], |confirm| {
+                assert!(confirm);
+                Ok(Some(Default::default()))
+            }),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            migrate(&["--confirm".into(), "extra".into()], |_| panic!(
+                "unexpected migration"
+            )),
+            ExitCode::FAILURE
+        );
+    }
 
     #[test]
     fn linux_root_cannot_reach_recovery_or_the_display() {
