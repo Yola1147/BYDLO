@@ -576,6 +576,10 @@ msgid "OpenVPN DCO"
 msgstr "OpenVPN DCO"
 
 msgctxt "Desktop"
+msgid "VPN connection lost."
+msgstr "Соединение с VPN потеряно."
+
+msgctxt "Desktop"
 msgid "Open"
 msgstr "Открыть"
 

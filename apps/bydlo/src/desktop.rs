@@ -50,7 +50,13 @@ impl Desktop {
         self.show_settings(p)
     }
     fn menu(&self) -> MenuState {
+        let status = if self.get_connection_lost() {
+            self.get_loss_message()
+        } else {
+            self.get_status()
+        };
         MenuState {
+            tooltip: format!("BYDLO · {status}"),
             labels: [
                 self.get_tray_open(),
                 self.get_tray_toggle(),

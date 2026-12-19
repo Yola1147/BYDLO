@@ -11,6 +11,8 @@ pub mod documents;
 pub mod legacy04;
 #[cfg(not(target_os = "android"))]
 pub mod mac_proxy;
+#[cfg(not(target_os = "android"))]
+pub mod notification;
 
 const DESKTOP_ID: &str = "org.bydlo.desktop";
 

@@ -64,6 +64,7 @@ impl Vpn {
             self.log.clone(),
         );
         if self.session.is_some() {
+            ui.set_connection_lost(false);
             ui.set_phase(Phase::Connecting);
         }
     }
@@ -74,6 +75,12 @@ impl Vpn {
         };
         if session.task.is_finished() {
             let result = tokio::runtime::Handle::current().block_on(&mut session.task);
+            if !matches!(&result, Ok(Ok(()))) && session.take_disconnect() {
+                ui.set_connection_lost(true);
+                if !ui.get_mock() && !ui.get_safe() {
+                    desktop::notify_disconnect(ui.get_loss_message().to_string());
+                }
+            }
             self.session = None;
             self.previous = None;
             ui.set_phase(Phase::Idle);
