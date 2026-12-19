@@ -29,7 +29,7 @@ TARGETS = {
     "x86_64": ("amd64", "x86_64-linux-android"),
 }
 # The sing-box features BYDLO generates configurations for, plus the upstream linker tags.
-TAGS = "with_gvisor,with_quic,with_utls,with_wireguard,badlinkname,tfogo_checklinkname0"
+TAGS = "with_gvisor,with_quic,with_utls,with_wireguard,with_openvpn,badlinkname,tfogo_checklinkname0"
 LDFLAGS = (
     "-s -w -buildid= -checklinkname=0 "
     f"-extldflags=-Wl,-soname,{LIBRARY},--build-id=none,-z,max-page-size=16384"

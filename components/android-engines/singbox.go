@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/netip"
 	"os"
+	"time"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
@@ -17,7 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func startSingBox(config string, tunFd int) (io.Closer, error) {
+func startSingBox(config string, tunFd int, log logSink) (io.Closer, error) {
 	ctx := include.Context(context.Background())
 	ctx = service.ContextWith[adapter.PlatformInterface](ctx, vpnService{tunFd})
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(config))
@@ -35,7 +37,66 @@ func startSingBox(config string, tunFd int) (io.Closer, error) {
 		running.Close()
 		return nil, err
 	}
+	for _, endpoint := range instance.Endpoint().Endpoints() {
+		if vpn, ok := endpoint.(adapter.OpenVPNEndpoint); ok {
+			if err := waitOpenVPN(ctx, vpn); err != nil {
+				running.Close()
+				return nil, err
+			}
+			go watchOpenVPN(ctx, vpn, log)
+		}
+	}
 	return running, nil
+}
+
+// Includes the search for a working server when the profile names several.
+const openVPNTimeout = 45 * time.Second
+
+// waitOpenVPN waits for the tunnel: sing-box itself reports success before it contacts the
+// server, so a wrong password would look like a connection.
+func waitOpenVPN(ctx context.Context, vpn adapter.OpenVPNEndpoint) error {
+	ctx, cancel := context.WithTimeout(ctx, openVPNTimeout)
+	defer cancel()
+	for {
+		// Take the channel before the state, so no change is missed.
+		updated := vpn.StatusUpdated()
+		status := vpn.OpenVPNStatus()
+		switch status.State {
+		case adapter.OpenVPNStateConnected:
+			return nil
+		case adapter.OpenVPNStateError:
+			return errors.New(status.Error)
+		case adapter.OpenVPNStateAuthPending:
+			return errors.New("OpenVPN: the server asks for interactive authentication")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-updated:
+		case <-time.After(time.Second):
+			// The data channel becomes ready without a status update.
+		}
+	}
+}
+
+// watchOpenVPN reports a connection that sing-box will not restore. It retries other failures.
+func watchOpenVPN(ctx context.Context, vpn adapter.OpenVPNEndpoint, log logSink) {
+	for {
+		updated := vpn.StatusUpdated()
+		state := vpn.OpenVPNStatus().State
+		if ctx.Err() != nil {
+			return
+		}
+		if state == adapter.OpenVPNStateError || state == adapter.OpenVPNStateAuthPending {
+			log("stopped")
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-updated:
+		}
+	}
 }
 
 type singBox struct {

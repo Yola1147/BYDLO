@@ -704,6 +704,40 @@ fn install(data: &Path, inputs: &Path, kind: Kind) -> Result<PathBuf, String> {
         .map_err(|e| format!("install {}: {e}", engine_name(kind)))
 }
 
+/// sing-box parses the OpenVPN document of Android (#729). Nothing connects: `check` only
+/// reads the configuration, and the pinned desktop build has the same OpenVPN client.
+fn check_openvpn(singbox: &Path, dir: &Path) -> Result<(), String> {
+    let pem = std::env::var_os("BYDLO_E2E_CERT").ok_or("BYDLO_E2E_CERT")?;
+    let pem = std::fs::read_to_string(pem).map_err(|e| e.to_string())?;
+    let key = "0123456789abcdef0123456789abcdef\n".repeat(16);
+    let text = format!(
+        "client\ndev tun\nproto udp\nremote vpn.example.org 1194\nremote 192.0.2.10 443 tcp\n\
+         remote-cert-tls server\nverify-x509-name server name\ncipher AES-256-GCM\nauth SHA256\n\
+         keepalive 10 60\nreneg-sec 0\nmssfix 1400 mtu\ncomp-lzo\ntls-version-min 1.2\n\
+         explicit-exit-notify\nkey-direction 1\nroute 10.1.0.0 255.255.0.0\n\
+         <ca>\n{pem}</ca>\n\
+         <tls-auth>\n-----BEGIN OpenVPN Static key V1-----\n{key}\
+         -----END OpenVPN Static key V1-----\n</tls-auth>\n\
+         <auth-user-pass>\nuser\n{PASSWORD}\n</auth-user-pass>\n"
+    );
+    let profile = bydlo_core::openvpn::parse(&text)
+        .and_then(|config| config.into_profile(None))
+        .map_err(|e| e.to_string())?;
+    let path = dir.join("android-openvpn.json");
+    for routing in [Routing::All, Routing::EXCEPT_RUSSIAN] {
+        let config = generate::android_openvpn(&profile, routing).map_err(|e| e.to_string())?;
+        std::fs::write(&path, config.expose()).map_err(|e| e.to_string())?;
+        let out = Command::new(singbox)
+            .args(["check".as_ref(), "-c".as_ref(), path.as_os_str()])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+    }
+    Ok(())
+}
+
 async fn run(policy: SafetyPolicy) -> Result<(), String> {
     let data = bydlo_platform::data_directory().ok_or("BYDLO_DATA_DIR")?;
     let inputs = PathBuf::from(std::env::var_os("BYDLO_E2E_INPUTS").ok_or("BYDLO_E2E_INPUTS")?);
@@ -724,6 +758,15 @@ async fn run(policy: SafetyPolicy) -> Result<(), String> {
             Err(error) => {
                 failed += 1;
                 println!("FAIL  {label}: {error}");
+            }
+        }
+    }
+    if tls {
+        match check_openvpn(&singbox, &data) {
+            Ok(()) => println!("ok    Android OpenVPN document"),
+            Err(error) => {
+                failed += 1;
+                println!("FAIL  Android OpenVPN document: {error}");
             }
         }
     }
