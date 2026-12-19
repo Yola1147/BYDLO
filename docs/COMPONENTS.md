@@ -1,6 +1,6 @@
 # Движки и компоненты
 
-Все движки платформы входят в архив релиза ([ADR-0013](adr/0013-bundled-engines.md)). Скачивать ничего не нужно:
+Встроенные движки входят в архив релиза ([ADR-0013](adr/0013-bundled-engines.md)). Исключение — системный OpenVPN на Linux.
 BYDLO не обращается к GitHub за движками, а в журнале сетевых запросов нет цели «компонент».
 
 ## Как это работает
@@ -21,10 +21,10 @@ AmneziaWG, OpenVPN и Zapret — helper) сверяет размер и SHA-256 
 
 | Платформа | Компоненты |
 |---|---|
-| Windows | sing-box, Xray, AmneziaWG, OpenVPN (MSI, не запускается), zapret2, стратегии Flowseal |
+| Windows | sing-box, Xray, AmneziaWG, OpenVPN (MSI распаковывается без запуска), на x64 также zapret2 и стратегии Flowseal |
 | Linux | sing-box, Xray, AmneziaWG, zapret2; OpenVPN — системный пакет |
-| macOS | sing-box и Xray для режима «Прокси» |
-| Android | sing-box, Xray и AmneziaWG одной библиотекой внутри APK ([ADR-0016](adr/0016-android-go-engines.md)); в тестовой сборке она не запускается |
+| macOS | sing-box, Xray, AmneziaWG и OpenVPN с OpenSSL (Apple Silicon) |
+| Android | sing-box, Xray и AmneziaWG одной библиотекой внутри APK, OpenVPN внутри sing-box ([ADR-0016](adr/0016-android-go-engines.md)); в тестовой сборке она не запускается |
 
 «Настройки → Компоненты» показывает версии и лицензии с пометкой «В комплекте» или «Нет в этой сборке».
 Из командной строки то же самое показывает:
@@ -34,11 +34,12 @@ AmneziaWG, OpenVPN и Zapret — helper) сверяет размер и SHA-256 
 .\bydlo.exe component xray
 ```
 
-Обновить движок можно только новым релизом BYDLO: каталог встроен в сборку.
+Обновить встроенный движок можно только новым релизом BYDLO: каталог встроен в сборку.
 
 ## Свой путь к бинарнику
 
-В «Дополнительно» можно указать свой исполняемый файл sing-box или Xray. Он не проверяется по SHA-256, помечается
+[ADR-0013](adr/0013-bundled-engines.md) предусматривает выбор своего пути к sing-box или Xray
+в «Дополнительно». Такой файл не проверяется по SHA-256, помечается
 как `Binary::Custom` и не запускается helper в режиме «Всё устройство» (ADR-0004).
 
 ## Для разработчиков
@@ -53,13 +54,33 @@ stdin и ждёт локального ответа SOCKS5. Состояние `
 ## Сборка архива релиза
 
 [Desktop archives](../.github/workflows/offline.yml) получает архивы компонентов для платформы раннера и их
-исходники только по URL и SHA-256 из lock-файла (`scripts/release.py`), собирает AmneziaWG из закреплённых
+исходники только по URL и SHA-256 из lock-файла (`scripts/release.py`), собирает AmneziaWG, а на macOS также OpenVPN и OpenSSL из закреплённых
 исходников и запускает пример `offline`:
 
 ```bash
 cargo run --locked --release -p bydlo-runtime --example offline -- <приложение> .tmp/inputs artifacts
 ```
 
-Результат — один архив `artifacts/bydlo-<версия>-<ОС>-<архитектура>.tar.gz` с приложением, helper (кроме
-macOS), компонентами, исходниками и лицензиями. Сборщик не перезаписывает существующий файл. Движки при сборке
+Результат — один архив `artifacts/bydlo-<версия>-<ОС>-<архитектура>.tar.gz` с приложением, helper,
+компонентами, исходниками и лицензиями. Сборщик не перезаписывает существующий файл. Движки при сборке
 не запускаются. Правила для тегов — в [инструкции по сборке](BUILD.md#релизы).
+
+## Обновление AmneziaWG на десктопе
+
+[Сборка](../components/amneziawg-go/build.py) использует версии и SHA-256 из
+[pins.json](../components/amneziawg-go/pins.json). Для Windows в архив входят Wintun и его лицензия.
+Сборка использует `CGO_ENABLED=0`, `-trimpath`, `-buildvcs=false` и удаляет идентификатор сборки.
+Порядок файлов и временные метки в `tar.gz` фиксированы. Workflow
+[amneziawg-go](../.github/workflows/amneziawg-go.yml) сверяет архивы с lock-файлом.
+
+### Проверка сборки для macOS
+
+При смене версии закрепите коммит upstream, SHA-256 исходного архива и версию Go в `pins.json`.
+Зависимости приходят из проверенного архива (`go.mod` и `go.sum`), сборка идёт с `-mod=readonly`.
+Сверьте в исходниках имя Go-модуля и переменную `ipc.socketDirectory`. Только для Darwin линкер задаёт
+`/private/var/run/bydlo-awg`, чтобы сокет не совпадал с сокетом другого экземпляра AmneziaWG.
+Проверьте обработку [WG_TUN_NAME_FILE](https://github.com/amnezia-vpn/amneziawg-go/blob/08fe3d33bbb116be09a6183d02609311b8b0c9e8/tun/tun_darwin.go)
+и [формат пути UAPI](https://github.com/amnezia-vpn/amneziawg-go/blob/08fe3d33bbb116be09a6183d02609311b8b0c9e8/ipc/uapi_unix.go).
+Перенесите из лога сборки Actions в lock-файл размеры, имена и SHA-256 всех архивов, обновите версию
+и данные исходников. Повторный запуск должен пройти с `--check`. Затем проверьте `Desktop archives`,
+включая комплект исходников и лицензий, и обновите `THIRD_PARTY_NOTICES.md`.

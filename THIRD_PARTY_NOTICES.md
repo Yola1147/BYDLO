@@ -19,7 +19,7 @@ Helper на Linux управляет маршрутами и правилами 
 В Windows clipboard-win и error-code используют Boost Software License 1.0.
 
 Движки и инструменты, которыми будет управлять 0.9, — отдельные upstream-программы, которые BYDLO не переписывает
-([ADR-0003](docs/adr/0003-engine-delivery.md)): [sing-box](https://github.com/SagerNet/sing-box),
+([ADR-0013](docs/adr/0013-bundled-engines.md)): [sing-box](https://github.com/SagerNet/sing-box),
 [Xray-core](https://github.com/XTLS/Xray-core), [amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go),
 [OpenVPN](https://github.com/OpenVPN/openvpn), [zapret2](https://github.com/bol-van/zapret2) со стратегиями
 [Flowseal](https://github.com/Flowseal/zapret-discord-youtube).
@@ -45,7 +45,7 @@ Helper на Linux управляет маршрутами и правилами 
 
 На Windows OpenVPN распространяется по GPL-2.0: BYDLO не изменяет его файлы и берёт их из подписанного
 MSI OpenVPN Inc. без запуска установщика. Предложение исходного кода выполняется по
-[ADR-0003](docs/adr/0003-engine-delivery.md): исходный архив `openvpn-2.7.10.tar.gz` с SHA-256
+[ADR-0013](docs/adr/0013-bundled-engines.md): исходный архив `openvpn-2.7.10.tar.gz` с SHA-256
 из [components.lock.json](components/components.lock.json) кладётся в `sources/` архива релиза Windows,
 ссылка на него указана в таблице выше. Для MSI исходники компонентов перечислены в
 [openvpn-build](https://github.com/OpenVPN/openvpn-build).

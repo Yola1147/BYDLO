@@ -119,7 +119,7 @@ and runs the Rust tests for the Android targets, never the `VpnService` or engin
 
 - Follow the ADRs in `docs/adr/`. Scope is fixed by ADR-0006; anything else needs an issue answering its five questions.
 - Engines are upstream programs managed through one engine trait (lifecycle, state and log streams), never rewrites
-  (ADR-0003). No engine is mandatory. Components are verified against SHA-256 from the components lock file.
+  (ADR-0013). No engine is mandatory. Components are verified against SHA-256 from the components lock file.
 - Profiles hold non-secret options only. Secrets live in the encrypted secret store; secret values are wrapped in
   `Secret<T>` without `Debug`/`Display` (ADR-0005).
 - Never log secrets. All engine output and errors pass through the log redactor.

@@ -198,14 +198,19 @@ PR сливают вручную или через GitHub auto-merge (см. [GIT
 Релизы — теги на `main`: `v0.9.0-beta.N`, затем `v0.9.0` ([ADR-0007](adr/0007-git-and-review.md)).
 [Desktop archives](../.github/workflows/offline.yml) проверяет формат тега и принадлежность коммита
 истории основной ветки. Перед сборкой [Component URLs](../.github/workflows/components.yml)
-отправляет HEAD-запрос на каждый URL из `components.lock.json` и `components/amneziawg-go/pins.json`
+отправляет HEAD-запрос на каждый URL загрузки из `components.lock.json` и `components/amneziawg-go/pins.json`
 и останавливает релиз, если файл не опубликован или его размер не совпадает с lock-файлом. Тот же workflow
 запускается раз в неделю и в PR, которые меняют lock-файл; локально — `python3 scripts/check-component-urls.py`.
-Исключение — компоненты с полем `build` в lock-файле (сейчас только `amneziawg`): у upstream нет бинарников,
-поэтому задача `amneziawg` в том же workflow собирает их из закреплённых исходников
-(`components/amneziawg-go/build.py --check`, совпадение с lock-файлом байт в байт) и передаёт сборке архивов.
-Отдельно они нигде не публикуются, а их URL в lock-файле только задаёт имя файла внутри архива BYDLO.
-Проверка URL для них смотрит исходники и `wintun`.
+
+Компоненты с полем `build` не публикуются отдельно. Их URL задаёт имя архива. CI проверяет
+исходные материалы и сверяет результат сборки с SHA-256 в lock-файле.
+
+- Задача `amneziawg` собирает архивы из закреплённых исходников и Wintun для Windows
+  (`components/amneziawg-go/build.py --check`). [Обновление компонента](COMPONENTS.md#обновление-amneziawg-на-десктопе)
+  требует повторной проверки воспроизводимости.
+- На Apple Silicon [скрипт сборки](../components/openvpn/build.sh) собирает OpenVPN и OpenSSL
+  перед упаковкой macOS. На Linux OpenVPN поставляет дистрибутив.
+
 Для Windows, Linux и macOS собирается по одному архиву на архитектуре раннера
 ([ADR-0013](adr/0013-bundled-engines.md)), а из него — установщики и пакеты той же платформы:
 

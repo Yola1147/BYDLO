@@ -87,7 +87,7 @@ See [ADR-0001](docs/adr/0001-rust-workspace.md).
 
 [ADR-0006](docs/adr/0006-scope-0.9.md) defines the protocols and engines for 0.9. To propose another,
 open an issue answering the five questions in that ADR. BYDLO runs upstream implementations
-([ADR-0003](docs/adr/0003-engine-delivery.md)) without rewriting them and credits their authors in
+([ADR-0013](docs/adr/0013-bundled-engines.md)) without rewriting them and credits their authors in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Workflow: issue → branch → PR
