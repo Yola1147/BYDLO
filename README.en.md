@@ -17,6 +17,14 @@ together in one interface with [Zapret](https://github.com/Flowseal/zapret-disco
 for bypassing deep packet inspection (DPI), and [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy),
 a proxy that carries Telegram traffic over WebSockets.
 
+<p align="center">
+  <img src="docs/images/en/desktop-6.png" width="265" alt="VPN tab in the dark theme with an active simulated connection and two fictional profiles">
+  <img src="docs/images/en/desktop-7.png" width="265" alt="Tools tab in the light theme with TgWsProxy and simulated Zapret">
+  <img src="docs/images/en/desktop-8.png" width="265" alt="Settings tab in the light theme with language, theme and accent options">
+</p>
+
+<p align="center"><sub>BYDLO 0.9, in development. Screenshots taken in Mock Mode with simulated connections and fictional profiles.</sub></p>
+
 ## Project status
 
 > **BYDLO 0.9 is under development in Rust on `main`. It is not ready to use.**
