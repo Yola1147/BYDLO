@@ -46,6 +46,11 @@ pub enum Status {
     Failed(Error),
 }
 
+mod always_on;
+
+#[cfg(target_os = "android")]
+pub use bydlo_platform::android::service_storage;
+
 struct Plan {
     kind: LibraryKind,
     config: Secret<String>,
@@ -165,6 +170,8 @@ struct Shared {
     /// The configuration of a connection that waits for the interface.
     config: Option<Plan>,
     proxy: bool,
+    #[cfg(target_os = "android")]
+    manual: Option<std::sync::Arc<ImportedProfile>>,
 }
 
 /// Lock order: `engine`, then `shared`. The window reads only `shared`, so a starting or
@@ -188,6 +195,8 @@ impl<N: Native> Tunnel<N> {
                 status: Status::Idle,
                 config: None,
                 proxy: false,
+                #[cfg(target_os = "android")]
+                manual: None,
             }),
         }
     }
@@ -296,6 +305,10 @@ impl<N: Native> Tunnel<N> {
         let active = matches!(shared.status, Status::Connecting | Status::Connected { .. });
         if active {
             shared.config = None;
+            #[cfg(target_os = "android")]
+            {
+                shared.manual = None;
+            }
             shared.status = Status::Stopping;
         }
         active
@@ -317,7 +330,10 @@ impl<N: Native> Tunnel<N> {
 #[cfg(target_os = "android")]
 pub(crate) use process::profile_removed;
 #[cfg(target_os = "android")]
-pub use process::{active, begin, close_window, connect, disconnect, end, run, status, watch};
+pub use process::{
+    active, begin, close_window, connect, disconnect, end, open_settings, restore, run, status,
+    watch,
+};
 
 #[cfg(target_os = "android")]
 mod process {
@@ -351,7 +367,7 @@ mod process {
         routing: Routing<'_>,
         options: &AndroidOptions,
     ) {
-        let Some(profile) = profiles.items().nth(index) else {
+        let Some(profile) = profiles.0.get(index) else {
             return;
         };
         if let Ok(device) = tunnel().prepare(profile, routing, options) {
@@ -367,10 +383,31 @@ mod process {
                 if started.is_err() {
                     tunnel().end(Some(Error::Interface));
                 }
-            } else if request_vpn().is_err() {
-                tunnel().end(Some(Error::Interface));
+            } else {
+                lock(&tunnel().shared).manual = Some(profile.clone());
+                if request_vpn().is_err() {
+                    tunnel().end(Some(Error::Interface));
+                }
             }
         }
+    }
+
+    pub fn open_settings() -> bool {
+        let policy = tunnel().policy.with_process();
+        policy
+            .ensure_allowed(GuardedAction::PrivilegedOperation)
+            .is_ok()
+            && bydlo_platform::android::vpn_settings().is_ok()
+    }
+
+    /// Only called on the service worker for an Android system start.
+    pub fn restore(directory: std::path::PathBuf, keys: impl bydlo_platform::KeyStore) -> bool {
+        let store = crate::storage::Store::at(directory);
+        let Some(index) = always_on::restore(tunnel(), &store, keys) else {
+            return false;
+        };
+        SELECTED.store(index, Relaxed);
+        true
     }
 
     pub(crate) fn profile_removed(index: usize) {
@@ -409,7 +446,21 @@ mod process {
         tunnel().begin()
     }
     pub fn run(tun: i32) -> bool {
-        tunnel().run(Some(tun))
+        let profile = lock(&tunnel().shared).manual.take();
+        let running = tunnel().run(Some(tun));
+        if running
+            && matches!(status(), Status::Connected { .. })
+            && let Some(profile) = profile
+            && let Ok(store) = crate::storage::Store::local()
+        {
+            always_on::remember(
+                &store,
+                bydlo_platform::OsKeyring,
+                SELECTED.load(Relaxed),
+                &profile,
+            );
+        }
+        running
     }
     pub fn watch() {
         tunnel().watch();
@@ -505,6 +556,88 @@ mod tests {
             assert!(!tunnel.run(None));
         }
         assert_eq!(LIBRARY.with(|l| l.starts.load(SeqCst)), 0);
+    }
+
+    #[derive(Clone, Copy)]
+    struct TestKey(u8);
+
+    impl bydlo_platform::KeyStore for TestKey {
+        fn load(&self) -> Result<Option<Vec<u8>>, bydlo_platform::KeyringUnavailable> {
+            Ok(Some(vec![self.0; 32]))
+        }
+        fn save(&self, _: &[u8]) -> Result<(), bydlo_platform::KeyringUnavailable> {
+            panic!("restore must never generate a replacement key")
+        }
+    }
+
+    #[test]
+    fn always_on_requires_a_saved_binding_and_respects_safety_and_settings() {
+        use crate::{
+            storage::{Settings, State as Saved, Store},
+            vault::Vault,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_owned());
+        let key = TestKey(7);
+        let vault = Vault::new(&store, key);
+        let profile = || bydlo_core::import::parse_link(LINK).unwrap();
+        let mut state = Saved::default();
+        state
+            .profiles
+            .push(vault.insert_profile("chosen".into(), profile()).unwrap());
+        state.profiles.push(
+            vault
+                .insert_profile(
+                    "other".into(),
+                    bydlo_core::import::parse_link("socks://example.org:444").unwrap(),
+                )
+                .unwrap(),
+        );
+        store.save(&state).unwrap();
+        let session = tunnel("");
+        assert_eq!(always_on::restore(&session, &store, key), None);
+        always_on::remember(&store, key, 0, &profile());
+        let options = AndroidOptions {
+            proxy: true,
+            excluded_apps: "org.example.app".into(),
+            ..Default::default()
+        };
+        store
+            .save_desktop(Settings {
+                android: Some(options),
+                bypass: true,
+                ..Default::default()
+            })
+            .unwrap();
+        state.settings = store.settings().unwrap();
+        assert_eq!(state.settings.last_android_vpn.as_deref(), Some("chosen"));
+        state.profiles.swap(0, 1);
+        store.save(&state).unwrap();
+        for variable in [crate::safety::SAFE_DEV_VAR, crate::safety::MOCK_VAR] {
+            let blocked = tunnel(variable);
+            assert_eq!(always_on::restore(&blocked, &store, key), None);
+            assert_eq!(blocked.begin(), None);
+        }
+        assert_eq!(always_on::restore(&session, &store, TestKey(2)), None);
+        assert_eq!(always_on::restore(&session, &store, key), Some(1));
+        assert!(session.begin().unwrap().contains("exclude org.example.app"));
+        assert!(!session.run(None));
+        assert!(session.run(Some(7)));
+        assert_eq!(always_on::restore(&session, &store, key), None);
+        session.end(None);
+        state.settings.android = Some(AndroidOptions {
+            disable_sing_box: true,
+            disable_xray: true,
+            ..Default::default()
+        });
+        store.save(&state).unwrap();
+        assert_eq!(always_on::restore(&session, &store, key), None);
+        state.settings.android = None;
+        state.profiles.pop();
+        store.save(&state).unwrap();
+        assert_eq!(always_on::restore(&session, &store, key), None);
+        assert_eq!(session.begin(), None);
+        assert_eq!(LIBRARY.with(|lib| lib.starts.load(SeqCst)), 1);
     }
 
     #[test]

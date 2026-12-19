@@ -76,6 +76,46 @@ pub fn init(app: &AndroidApp) -> Result<(), KeyringUnavailable> {
     Ok(())
 }
 
+/// A system-started service can precede NativeActivity. Keep its JNI reference scoped
+/// to the vault read, without replacing the activity used for document and UI requests.
+pub fn service_storage(
+    env: &mut Env,
+    service: &JObject<'_>,
+) -> jni::errors::Result<Option<(PathBuf, impl KeyStore + use<>)>> {
+    let files = env
+        .call_method(
+            service,
+            jni_str!("getFilesDir"),
+            jni_sig!("()Ljava/io/File;"),
+            &[],
+        )?
+        .l()?;
+    let path = env
+        .call_method(
+            &files,
+            jni_str!("getAbsolutePath"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
+    let files = PathBuf::from(env.cast_local::<JString>(path)?.try_to_string(env)?);
+    let Some(directory) = super::resolve_data(std::env::var_os("BYDLO_DATA_DIR"), Some(&files))
+    else {
+        return Ok(None);
+    };
+    let wrapped = files.join(WRAPPED_KEY);
+    let context = Arc::new(Context {
+        files,
+        vm: env.get_java_vm()?,
+        activity: env.new_global_ref(service)?,
+    });
+    Ok(Some((directory, WrappedKey::new(wrapped, context))))
+}
+
+pub fn vpn_settings() -> Result<(), KeyringUnavailable> {
+    call(jni_str!("openVpnSettings"), &[]).map(drop)
+}
+
 /// Ask the activity for the VPN consent and then start `TunnelService`.
 pub fn request_vpn() -> Result<(), KeyringUnavailable> {
     call(jni_str!("connectVpn"), &[]).map(drop)

@@ -51,6 +51,7 @@ export enum Notice {
     excluded-app,
     engine-disabled,
     vpn-permission,
+    vpn-settings-unavailable,
     awg-rejected,
     awg-missing,
     openvpn-missing,
@@ -345,7 +346,7 @@ export component Desktop inherits Window {
     // AmneziaWG and OpenVPN only run in device mode (Protocol::requires_device_mode).
     private property <bool> device-only: selected >= 0 && selected < profiles.length
         && (profiles[selected].protocol == "OpenVPN" || profiles[selected].protocol == "AmneziaWG");
-    out property <bool> device-active: device-only || (device-mode && device-mode-available);
+    out property <bool> device-active: system-vpn || device-only || (device-mode && device-mode-available);
     in property <bool> windows;
     /// The helper of an AppImage is installed from Settings (ADR-0004).
     in property <bool> appimage;
@@ -361,6 +362,8 @@ export component Desktop inherits Window {
     in property <bool> zap-supported;
     in property <bool> mock;
     in property <bool> android;
+    callback vpn-settings();
+    in property <bool> system-vpn;
     in property <bool> safe;
     in property <bool> has-tray;
     in property <[ProfileRow]> profiles;
@@ -406,6 +409,7 @@ export component Desktop inherits Window {
     private property <bool> waiting: phase == Phase.connecting || phase == Phase.stopping;
     out property <bool> connection-error: notice == Notice.engine-missing || notice == Notice.safety-lock
         || notice == Notice.connection-failed || notice == Notice.proxy-recovery-required || notice == Notice.proxy-unsupported
+        || notice == Notice.vpn-settings-unavailable
         || notice == Notice.excluded-app || notice == Notice.engine-disabled
         || notice == Notice.protocol-unsupported || notice == Notice.vpn-permission || notice == Notice.helper-required
         || notice == Notice.awg-missing || notice == Notice.openvpn-missing || notice == Notice.driver-required
@@ -572,6 +576,7 @@ export component Desktop inherits Window {
         if notice == Notice.excluded-app { return @tr("Check the package names in Settings and make sure the excluded apps are installed."); }
         if notice == Notice.engine-disabled { return @tr("Enable an engine for this profile in Settings → Advanced."); }
         if notice == Notice.protocol-unsupported { return @tr("This VPN protocol is not available on this platform yet."); }
+        if notice == Notice.vpn-settings-unavailable { return @tr("Cannot open VPN settings. Open them in Android settings."); }
         if notice == Notice.vpn-permission { return @tr("Allow BYDLO to set up a VPN connection."); }
         if notice == Notice.openvpn-missing { return root.openvpn-version != "" ? @tr("The OpenVPN component is missing from the helper installation.") : @tr("Install the openvpn package from your Linux distribution."); }
         if notice == Notice.driver-install-failed { return @tr("Driver setup failed. If Windows asked for a restart, restart and try again."); }
@@ -673,7 +678,8 @@ export component Desktop inherits Window {
                         busy: root.waiting;
                         empty: root.profiles.length == 0;
                         enabled: root.can-toggle || (self.empty && !root.loading && !root.waiting && root.phase == Phase.idle);
-                        label: root.loading && self.empty ? @tr("Profiles…") :
+                        label: root.system-vpn ? @tr("Android VPN settings") :
+                            root.loading && self.empty ? @tr("Profiles…") :
                             root.failed ? @tr("Retry") :
                             root.phase == Phase.stopping ? root.status : root.phase == Phase.connecting ? @tr("Cancel") :
                             root.phase == Phase.connected ? @tr("Disconnect") :
@@ -1174,6 +1180,19 @@ export component Desktop inherits Window {
                     if root.android : Text {
                         text: @tr("WireGuard, AmneziaWG and OpenVPN always use the VPN interface. In proxy mode, configure apps to use 127.0.0.1:1080.");
                         color: root.muted; wrap: word-wrap; font-size: 12px;
+                    }
+                    if root.android && !root.mock && !root.safe : VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: @tr("For always-on VPN, connect once in Whole device mode, then enable Always-on VPN for BYDLO in Android settings. Android will use your last successful VPN profile.");
+                            color: root.muted; wrap: word-wrap; font-size: 13px;
+                        }
+                        Action {
+                            label: @tr("Android VPN settings");
+                            ink: root.highlight; outlined: true;
+                            enabled: root.transfer-available;
+                            activate => { root.vpn-settings(); }
+                        }
                     }
                     if root.android && root.expanded : VerticalLayout {
                         spacing: 6px;

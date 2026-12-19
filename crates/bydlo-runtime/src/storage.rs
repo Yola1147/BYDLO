@@ -89,6 +89,9 @@ pub struct Settings {
     pub telegram_port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android: Option<AndroidOptions>,
+    /// Stable ID of the last successful Android device connection. No credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_android_vpn: Option<String>,
 }
 
 /// Absent in older settings: whole device with all engines enabled.
@@ -405,6 +408,9 @@ impl Store {
         settings.auto_update_subscriptions = state.settings.auto_update_subscriptions;
         // The proxy port is committed separately by the Apply action.
         settings.telegram_port = state.settings.telegram_port;
+        settings
+            .last_android_vpn
+            .clone_from(&state.settings.last_android_vpn);
         settings.linux_key_file = state.settings.linux_key_file;
         if state.settings.language.is_none() && settings.language == Some(Language::Ru) {
             settings.language = None;

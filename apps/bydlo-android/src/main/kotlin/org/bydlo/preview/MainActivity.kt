@@ -32,6 +32,11 @@ class MainActivity : NativeActivity() {
         if (savedInstanceState == null) received(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!BuildConfig.MOCK) TunnelService.refreshIfRunning()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -96,6 +101,12 @@ class MainActivity : NativeActivity() {
     @Suppress("unused")
     fun takeTransfer(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray =
         results.poll() ?: ByteArray(0)
+
+    @Suppress("unused")
+    fun openVpnSettings(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray {
+        startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+        return ByteArray(0)
+    }
 
     // Called from Rust after its safety check. Android asks for the VPN consent once.
     @Suppress("unused")
