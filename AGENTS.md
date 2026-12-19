@@ -78,6 +78,7 @@ crates/bydlo-platform  OS-specific services behind cfg: paths, keyring, system p
 crates/bydlo-ipc       Versioned app <-> helper messages, no logic.
 apps/bydlo             Desktop application (UI and tray), only displays runtime state.
 apps/bydlo-helper      Privileged helper (ADR-0004).
+apps/bydlo-android     Android application (Kotlin, Rust and Slint, ADR-0012).
 ui/                    UI files, icons, theme tokens, translations.
 docs/                  Audit, ADRs, roadmap, build, testing, compatibility (Russian).
 scripts/               env + check scripts (bash and PowerShell).

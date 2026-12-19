@@ -258,6 +258,7 @@ bydlo/
 │  └─ bydlo-ipc/              версионированный протокол app ↔ helper (serde), без логики
 ├─ apps/
 │  ├─ bydlo/                  десктоп: Slint UI + трей; только представление состояния runtime
+│  ├─ bydlo-android/          приложение для Android (ADR-0012)
 │  └─ bydlo-helper/           привилегированный helper: белый список операций, проверка вызывающего
 ├─ ui/                        .slint-файлы, токены тем, переводы
 ├─ components/components.lock.json   закреплённые движки + SHA-256 (бывш. engines.lock.json)
