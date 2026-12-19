@@ -51,10 +51,6 @@ We plan to release a public `0.9.0-beta`, followed by stable `0.9.0` after a wee
 - Get installers, `.deb` packages, AppImages, Arch packages and the NixOS flake from
   [releases](https://github.com/endercodezz/BYDLO/releases) or the `legacy/0.4` branch
   (Nix users can run `nix run "github:endercodezz/BYDLO?ref=legacy/0.4"`).
-- On NixOS, run 0.9 with `nix run github:endercodezz/BYDLO`. To install it, import
-  `bydlo.nixosModules.default` and set `programs.bydlo.enable = true;`.
-  See [module and helper owner configuration](docs/NIXOS.md) (in Russian).
-- Installed copies of 0.4 read `notice.json` and `themes/` from `main`, so both remain there.
 
 ## Installation
 
@@ -68,7 +64,7 @@ installation options listed below. Replace `<версия>` with the release ver
 | Fedora, openSUSE | `bydlo-<версия>-linux-x86_64.rpm` |
 | Arch Linux | `bydlo-<версия>-linux-x86_64.pkg.tar.zst` |
 | Other Linux distributions | `bydlo-<версия>-linux-x86_64.AppImage`, install the helper service from Settings |
-| NixOS | [flake](docs/NIXOS.md) (in Russian) |
+| NixOS | `nix run github:endercodezz/BYDLO` · [flake](docs/NIXOS.md) (in Russian) |
 | macOS, Apple Silicon | `bydlo-<версия>-macos-aarch64.pkg`, includes the helper service |
 
 On Linux, [enable the helper service with one command](docs/DESKTOP.md#установка-helper-на-linux) (in Russian)
@@ -92,7 +88,7 @@ See [docs/BUILD.md](docs/BUILD.md) (in Russian) for details.
 - [Roadmap](docs/ROADMAP.md) (in Russian)
 - [Building](docs/BUILD.md) (in Russian) · [Testing](docs/TESTING.md) (in Russian) · [Compatibility](docs/COMPATIBILITY.md) (in Russian)
 - [Git and review](docs/GIT-WORKFLOW.md) (in Russian) · [Contributing](CONTRIBUTING.en.md)
-- [Release history for 0.1–0.4](docs/RELEASE_NOTES.md) (in Russian)
+- [Release history](https://github.com/endercodezz/BYDLO/releases)
 - [Third-party components and licenses](THIRD_PARTY_NOTICES.md) (in Russian)
 - [Instructions for AI agents](AGENTS.md)
 
