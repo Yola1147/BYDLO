@@ -4,6 +4,7 @@
 use bydlo_runtime::{
     engines::{Engine, MockEngine, State},
     safety::{EngineMode, SafetyPolicy},
+    storage::Settings,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -18,8 +19,12 @@ use std::cell::RefCell;
 mod generated {
     slint::include_modules!();
 }
-use generated::{Desktop, Phase, ProfileRow};
+use generated::{Desktop, Metrics, Notice, Phase, ProfileRow};
 
+mod import;
+mod settings;
+#[path = "../../bydlo/src/desktop/shared.rs"]
+mod shared;
 mod transfer;
 #[cfg(target_os = "android")]
 mod vpn;
@@ -30,7 +35,7 @@ mod vpn;
 #[cfg(target_os = "android")]
 fn storage(
     ui: &Desktop,
-    store: bydlo_runtime::storage::Store,
+    store: std::sync::Arc<bydlo_runtime::storage::Store>,
     documents: std::rc::Rc<dyn transfer::Documents>,
 ) -> Option<(
     std::rc::Rc<RefCell<bydlo_runtime::profiles::Profiles>>,
@@ -40,15 +45,14 @@ fn storage(
     let profiles = match Profiles::load(&store) {
         Ok(profiles) => profiles,
         Err(_) => {
-            ui.set_notice(generated::Notice::ProfileStorageFailed);
+            ui.set_notice(Notice::ProfileStorageFailed);
             return None;
         }
     };
     if profiles.labels().next().is_some() {
-        transfer::show_profiles(ui, &profiles);
+        ui.show_profiles(&profiles, 0);
     }
     let profiles = std::rc::Rc::new(RefCell::new(profiles));
-    let store = std::sync::Arc::new(store);
     let timer = transfer::bind(ui, store, profiles.clone(), documents);
     Some((profiles, timer))
 }
@@ -57,25 +61,14 @@ fn storage(
 fn window(policy: SafetyPolicy) -> Result<Desktop, slint::PlatformError> {
     let ui = Desktop::new()?;
     let mock = policy.engine_mode() == EngineMode::Mock;
-    ui.set_preview(true);
-    ui.set_vpn_only(true);
+    ui.set_android(true);
+    ui.global::<Metrics>().set_touch(true);
     ui.set_mock(mock);
     ui.set_safe(policy.is_safe_dev());
     ui.set_app_version(bydlo_runtime::VERSION.into());
-    let weak = ui.as_weak();
-    ui.on_select_language(move |language| {
-        let Some(ui) = weak.upgrade() else { return };
-        let locale = match language {
-            generated::Language::Ru => "ru",
-            generated::Language::En => "en",
-        };
-        if slint::select_bundled_translation(locale).is_ok() {
-            ui.set_language(language);
-        } else {
-            ui.set_notice(generated::Notice::LanguageSwitchFailed);
-        }
-    });
-    ui.invoke_select_language(generated::Language::Ru);
+    if ui.show_settings(&Settings::default()).is_err() {
+        ui.set_notice(Notice::LanguageSwitchFailed);
+    }
     if mock {
         simulate(&ui);
     }
@@ -97,7 +90,7 @@ fn simulate(ui: &Desktop) {
         if *state.borrow() == State::Running {
             engine.stop_simulation();
         } else if engine.start_simulation().is_err() {
-            ui.set_notice(generated::Notice::ConnectionFailed);
+            ui.set_notice(Notice::ConnectionFailed);
         }
         ui.set_phase(if *state.borrow() == State::Running {
             Phase::Connected
@@ -121,7 +114,11 @@ fn android_main(app: slint::android::AndroidApp) {
     if let Ok(ui) = window(policy) {
         let store = ready
             .then(bydlo_runtime::storage::Store::local)
-            .and_then(Result::ok);
+            .and_then(Result::ok)
+            .map(std::sync::Arc::new);
+        let settings = store
+            .as_ref()
+            .map(|store| settings::bind(&ui, store.clone()));
         let saved =
             store.and_then(|store| storage(&ui, store, std::rc::Rc::new(transfer::Activity)));
         let _timer = match &saved {
@@ -129,6 +126,9 @@ fn android_main(app: slint::android::AndroidApp) {
             _ => None,
         };
         let _ = ui.run();
+        if let Some(settings) = settings {
+            settings.finish(&ui);
+        }
     }
 }
 
@@ -186,5 +186,7 @@ mod tests {
         assert_eq!(ui.get_phase(), Phase::Idle);
         transfer::tests::opened_files_start_the_password_step_and_save_results_end_the_export();
         transfer::tests::bound_sheet_opens_the_picker_and_polls_events();
+        import::tests::content_is_imported_or_previewed();
+        settings::tests::changes_are_saved_and_restored();
     }
 }

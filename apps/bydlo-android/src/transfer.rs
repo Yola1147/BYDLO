@@ -1,30 +1,28 @@
 //! Settings → Transfer on Android (ADR-0014): the shared sheet of `desktop.slint`, the system
 //! file picker, save dialog and share sheet, and `.bydlo` files opened from other apps.
 //! Key derivation runs on a worker thread; results return through the Slint event loop.
-use super::generated::{Desktop, Notice, ProfileRow};
+use super::{
+    generated::{Desktop, Notice, Phase},
+    import::Importer,
+    shared::profile_error,
+};
 use bydlo_runtime::{
     IMPORT_BYTES,
-    profiles::{ProfileError, Profiles},
+    profiles::Profiles,
     storage::Store,
-    transfer::{self, Contents, Error, FormatError, Secret},
+    transfer::{
+        self, Contents, Error, FormatError, MAGIC, Secret,
+        documents::{Event, Kind, Opened},
+    },
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
-/// Events of the document provider (see `bydlo_platform::android::documents`).
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Event {
-    Opened(Vec<u8>),
-    ReadFailed,
-    Saved,
-    SaveFailed,
-    Cancelled,
-}
-
 /// The document provider. Android uses the activity; tests use a fake.
 pub(crate) trait Documents: 'static {
-    fn open(&self) -> bool;
+    fn open(&self, kind: Kind) -> bool;
+    fn paste(&self) -> bool;
     fn save(&self, bytes: &[u8]) -> bool;
     fn share(&self, bytes: &[u8]) -> bool;
     fn take(&self) -> Option<Event>;
@@ -35,8 +33,11 @@ pub(crate) struct Activity;
 
 #[cfg(target_os = "android")]
 impl Documents for Activity {
-    fn open(&self) -> bool {
-        transfer::documents::open().is_ok()
+    fn open(&self, kind: Kind) -> bool {
+        transfer::documents::open(kind).is_ok()
+    }
+    fn paste(&self) -> bool {
+        transfer::documents::paste().is_ok()
     }
     fn save(&self, bytes: &[u8]) -> bool {
         transfer::documents::save(bytes).is_ok()
@@ -45,51 +46,42 @@ impl Documents for Activity {
         transfer::documents::share(bytes).is_ok()
     }
     fn take(&self) -> Option<Event> {
-        use transfer::documents::Event as E;
-        Some(match transfer::documents::take()? {
-            E::Opened(bytes) => Event::Opened(bytes),
-            E::ReadFailed => Event::ReadFailed,
-            E::Saved => Event::Saved,
-            E::SaveFailed => Event::SaveFailed,
-            E::Cancelled => Event::Cancelled,
-        })
+        transfer::documents::take()
     }
 }
 
 #[derive(Default)]
-struct Pending {
+pub(crate) struct Pending {
     /// Bytes of the file being imported; encrypted, but cleared anyway.
     file: Option<Zeroizing<Vec<u8>>>,
-    contents: Option<Contents>,
+    pub(crate) contents: Option<Contents>,
     /// An export waits for the save dialog; the share sheet needs no answer.
     exporting: bool,
 }
 
-fn profile_notice(error: ProfileError) -> Notice {
-    match error {
-        ProfileError::Limit => Notice::ProfileLimit,
-        ProfileError::Duplicate => Notice::DuplicateProfiles,
-        ProfileError::Changed => Notice::ProfilesChanged,
-        ProfileError::Vault(_) => Notice::VaultLocked,
-        ProfileError::Recovery => Notice::ProfileRecoveryRequired,
-        ProfileError::Store(_) => Notice::ProfileStorageFailed,
-    }
+/// The selected profile of a running connection: an import must not change it.
+pub(crate) fn active(ui: &Desktop) -> Option<usize> {
+    (ui.get_phase() != Phase::Idle)
+        .then(|| usize::try_from(ui.get_selected()).ok())
+        .flatten()
 }
 
-pub(crate) fn show_profiles(ui: &Desktop, profiles: &Profiles) {
-    let rows = profiles
-        .labels()
-        .map(|(name, protocol)| ProfileRow {
-            name: name.into(),
-            protocol: protocol.into(),
-        })
-        .collect::<Vec<_>>();
-    ui.set_profiles(ModelRc::new(VecModel::from(rows)));
-    ui.set_selected(0);
+/// Show what an import contains and wait for the user's answer.
+pub(crate) fn preview(ui: &Desktop, pending: &RefCell<Pending>, contents: Contents) {
+    let rows = contents
+        .preview()
+        .profiles
+        .into_iter()
+        .map(|(name, protocol)| format!("{name} · {protocol}").into())
+        .collect::<Vec<slint::SharedString>>();
+    ui.set_transfer_preview(ModelRc::new(VecModel::from(rows)));
+    ui.set_transfer_has_appearance(contents.appearance.is_some());
+    pending.borrow_mut().contents = Some(contents);
+    ui.set_transfer_step(3);
 }
 
 /// Run `work` on a worker thread and hand its result to `done` on the UI thread.
-fn background<T: Send + 'static>(
+pub(crate) fn background<T: Send + 'static>(
     ui: &Desktop,
     work: impl FnOnce() -> T + Send + 'static,
     done: impl FnOnce(&Desktop, T) + 'static,
@@ -117,6 +109,7 @@ fn background<T: Send + 'static>(
 }
 
 fn failed(ui: &Desktop) {
+    ui.set_loading(false);
     ui.set_transfer_busy(false);
     ui.set_transfer_step(0);
     ui.set_notice(Notice::ProfileStorageFailed);
@@ -124,7 +117,7 @@ fn failed(ui: &Desktop) {
 
 fn export_notice(error: Error) -> Notice {
     match error {
-        Error::Profiles(e) => profile_notice(e),
+        Error::Profiles(e) => profile_error(e),
         Error::File => Notice::TransferWriteFailed,
         Error::Format(_) | Error::Random => Notice::ProfileStorageFailed,
     }
@@ -141,6 +134,13 @@ pub(crate) fn bind(
     ui.set_transfer_available(true);
     ui.set_share_available(true);
     let pending = Rc::new(RefCell::new(Pending::default()));
+    let importer = Importer::bind(
+        ui,
+        store.clone(),
+        profiles.clone(),
+        documents.clone(),
+        pending.clone(),
+    );
 
     for share in [false, true] {
         let data = store.clone();
@@ -198,7 +198,7 @@ pub(crate) fn bind(
     let docs = documents.clone();
     ui.on_import_transfer(move || {
         if let Some(ui) = weak.upgrade()
-            && !docs.open()
+            && !docs.open(Kind::Transfer)
         {
             ui.set_notice(Notice::ReadFailed);
         }
@@ -226,17 +226,7 @@ pub(crate) fn bind(
                 ui.set_transfer_busy(false);
                 match result {
                     Ok(contents) => {
-                        let preview = contents.preview();
-                        let rows = preview
-                            .profiles
-                            .into_iter()
-                            .map(|(name, protocol)| format!("{name} · {protocol}").into())
-                            .collect::<Vec<slint::SharedString>>();
-                        ui.set_transfer_preview(ModelRc::new(VecModel::from(rows)));
-                        // The preview keeps no appearance settings yet.
-                        ui.set_transfer_has_appearance(false);
-                        state.borrow_mut().contents = Some(contents);
-                        ui.set_transfer_step(3);
+                        preview(ui, &state, contents);
                     }
                     Err(Error::Format(FormatError::Password)) => {
                         // Keep the file for another attempt.
@@ -259,29 +249,39 @@ pub(crate) fn bind(
     let state = pending.clone();
     let data = store.clone();
     let saved = profiles.clone();
-    ui.on_apply_transfer(move |_appearance| {
+    ui.on_apply_transfer(move |with_appearance| {
         let Some(ui) = weak.upgrade() else { return };
-        let Some(contents) = state.borrow_mut().contents.take() else {
+        let Some(mut contents) = state.borrow_mut().contents.take() else {
             ui.set_transfer_step(0);
             return;
         };
         ui.set_transfer_preview(ModelRc::default());
+        let appearance = contents.appearance.take().filter(|_| with_appearance);
         let count = contents.profiles.len();
+        let active = active(&ui);
         let current = saved.borrow().clone();
         let store = data.clone();
         let saved = saved.clone();
         ui.set_transfer_busy(true);
         background(
             &ui,
-            move || transfer::apply(&store, &current, contents, None),
+            move || transfer::apply(&store, &current, contents, active),
             move |ui, result| {
                 ui.set_transfer_busy(false);
                 ui.set_transfer_step(0);
                 match result {
                     Ok(applied) => {
-                        show_profiles(ui, &applied.profiles);
-                        if applied.added > 0 {
-                            ui.set_selected(applied.first as i32);
+                        let selected = match active {
+                            None if applied.added > 0 => applied.first,
+                            _ => usize::try_from(ui.get_selected()).unwrap_or_default(),
+                        };
+                        ui.show_profiles(&applied.profiles, selected);
+                        if let Some(appearance) = &appearance {
+                            let mut settings = ui.prefs();
+                            transfer::apply_appearance(&mut settings, appearance);
+                            if ui.show_settings(&settings).is_err() {
+                                ui.set_notice(Notice::LanguageSwitchFailed);
+                            }
                         }
                         *saved.borrow_mut() = applied.profiles;
                         if applied.added == 0 && count > 0 {
@@ -290,7 +290,7 @@ pub(crate) fn bind(
                             ui.set_notice(Notice::EntriesSkipped);
                         }
                     }
-                    Err(Error::Profiles(e)) => ui.set_notice(profile_notice(e)),
+                    Err(Error::Profiles(e)) => ui.set_notice(profile_error(e)),
                     Err(_) => ui.set_notice(Notice::ProfileStorageFailed),
                 }
             },
@@ -315,21 +315,28 @@ pub(crate) fn bind(
         move || {
             let Some(ui) = weak.upgrade() else { return };
             while let Some(event) = documents.take() {
-                handle(&ui, &pending, event);
+                handle(&ui, &pending, &importer, event);
             }
         },
     );
     timer
 }
 
-fn handle(ui: &Desktop, pending: &RefCell<Pending>, event: Event) {
+fn handle(ui: &Desktop, pending: &RefCell<Pending>, importer: &Importer, event: Event) {
     let exporting = std::mem::take(&mut pending.borrow_mut().exporting);
     match event {
-        Event::Opened(bytes) => {
+        Event::Opened(opened) => {
             pending.borrow_mut().exporting = exporting;
-            if exporting || ui.get_transfer_busy() {
+            if exporting || ui.get_transfer_busy() || ui.get_loading() {
                 return;
             }
+            if opened.kind != Kind::Transfer
+                && (opened.kind == Kind::Image || !opened.bytes.starts_with(MAGIC))
+            {
+                importer.opened(ui, opened);
+                return;
+            }
+            let Opened { bytes, .. } = opened;
             if bytes.len() > IMPORT_BYTES {
                 ui.set_notice(Notice::TransferInvalid);
                 return;
@@ -368,12 +375,17 @@ pub(crate) mod tests {
     pub(crate) struct Fake {
         pub(crate) events: RefCell<Vec<Event>>,
         pub(crate) saved: RefCell<Vec<Vec<u8>>>,
-        pub(crate) opened: RefCell<usize>,
+        /// `None` is the clipboard.
+        pub(crate) opened: RefCell<Vec<Option<Kind>>>,
     }
 
     impl Documents for Rc<Fake> {
-        fn open(&self) -> bool {
-            *self.opened.borrow_mut() += 1;
+        fn open(&self, kind: Kind) -> bool {
+            self.opened.borrow_mut().push(Some(kind));
+            true
+        }
+        fn paste(&self) -> bool {
+            self.opened.borrow_mut().push(None);
             true
         }
         fn save(&self, bytes: &[u8]) -> bool {
@@ -389,14 +401,35 @@ pub(crate) mod tests {
         }
     }
 
+    pub(crate) fn opened(kind: Kind, shared: bool, name: Option<&str>, bytes: &[u8]) -> Event {
+        Event::Opened(Opened {
+            kind,
+            shared,
+            name: name.map(Into::into),
+            bytes: bytes.to_vec(),
+        })
+    }
+
     // Slint allows one UI thread per process: the crate's only Slint test calls these.
     pub(crate) fn opened_files_start_the_password_step_and_save_results_end_the_export() {
         let ui = Desktop::new().unwrap();
-        let pending = RefCell::new(Pending::default());
-        handle(&ui, &pending, Event::Opened(vec![0; IMPORT_BYTES + 1]));
+        let pending = Rc::new(RefCell::new(Pending::default()));
+        let dir = tempfile::tempdir().unwrap();
+        let importer = Importer::bind(
+            &ui,
+            Arc::new(Store::at(dir.path().to_owned())),
+            Rc::default(),
+            Rc::new(Rc::new(Fake::default())),
+            pending.clone(),
+        );
+        let handle = |ui: &Desktop, pending: &RefCell<Pending>, event| {
+            handle(ui, pending, &importer, event);
+        };
+        let large = vec![0; IMPORT_BYTES + 1];
+        handle(&ui, &pending, opened(Kind::Transfer, false, None, &large));
         assert_eq!(ui.get_notice(), Notice::TransferInvalid);
         assert_eq!(ui.get_transfer_step(), 0);
-        handle(&ui, &pending, Event::Opened(b"BYDLO-transfer".to_vec()));
+        handle(&ui, &pending, opened(Kind::Transfer, false, None, MAGIC));
         assert_eq!(ui.get_transfer_step(), 2);
         assert!(pending.borrow().file.is_some());
         handle(&ui, &pending, Event::ReadFailed);
@@ -436,10 +469,10 @@ pub(crate) mod tests {
         );
         assert!(ui.get_transfer_available() && ui.get_share_available());
         ui.invoke_import_transfer();
-        assert_eq!(*fake.opened.borrow(), 1);
+        assert_eq!(*fake.opened.borrow(), [Some(Kind::Transfer)]);
         fake.events
             .borrow_mut()
-            .push(Event::Opened(b"BYDLO-transfer".to_vec()));
+            .push(opened(Kind::Config, true, None, MAGIC));
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
         slint::platform::update_timers_and_animations();
         assert_eq!(ui.get_transfer_step(), 2);

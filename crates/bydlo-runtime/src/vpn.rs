@@ -179,14 +179,19 @@ impl<N: Native> Tunnel<N> {
 }
 
 #[cfg(target_os = "android")]
-pub use process::{begin, connect, disconnect, end, run, status, watch};
+pub use process::{active, begin, connect, disconnect, end, run, status, watch};
 
 #[cfg(target_os = "android")]
 mod process {
     use super::*;
     use crate::profiles::Profiles;
     use bydlo_platform::android::{engines::EngineLibrary, request_vpn};
-    use std::sync::OnceLock;
+    use std::sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    };
+
+    static SELECTED: AtomicUsize = AtomicUsize::new(0);
 
     fn tunnel() -> &'static Tunnel<&'static EngineLibrary> {
         static TUNNEL: OnceLock<Tunnel<&'static EngineLibrary>> = OnceLock::new();
@@ -206,9 +211,18 @@ mod process {
         let Some(profile) = profiles.items().nth(index) else {
             return;
         };
-        if tunnel().prepare(profile, routing).is_ok() && request_vpn().is_err() {
-            tunnel().end(Some(Error::Interface));
+        if tunnel().prepare(profile, routing).is_ok() {
+            SELECTED.store(index, Relaxed);
+            if request_vpn().is_err() {
+                tunnel().end(Some(Error::Interface));
+            }
         }
+    }
+
+    /// The profile of the current connection, for a window that opens later. Imports only
+    /// append profiles, so its index stays valid.
+    pub fn active() -> Option<usize> {
+        (!matches!(status(), Status::Idle | Status::Failed(_))).then(|| SELECTED.load(Relaxed))
     }
 
     /// Stops without blocking. The service sees that the engine has stopped and ends itself.

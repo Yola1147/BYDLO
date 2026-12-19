@@ -12,15 +12,14 @@ use std::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-pub mod documents;
 #[cfg(target_os = "android")]
 pub mod engines;
 #[cfg(target_os = "android")]
 mod jni_keystore;
 #[cfg(target_os = "android")]
-pub(crate) use jni_keystore::files_directory;
-#[cfg(target_os = "android")]
 pub use jni_keystore::{OsKeyring, init, request_vpn};
+#[cfg(target_os = "android")]
+pub(crate) use jni_keystore::{call, files_directory};
 
 /// Name of the wrapped vault key in the files directory.
 pub const WRAPPED_KEY: &str = "vault-key.wrapped";
