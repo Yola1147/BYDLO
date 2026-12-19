@@ -49,6 +49,10 @@ msgid "Check the link or subscription."
 msgstr "Проверьте ссылку или подписку."
 
 msgctxt "Desktop"
+msgid "Unsupported or damaged import file."
+msgstr "Формат файла не поддерживается или файл повреждён."
+
+msgctxt "Desktop"
 msgid "Cannot read file or clipboard."
 msgstr "Файл или буфер обмена недоступен."
 

@@ -7,6 +7,8 @@ export enum Phase { idle, connecting, connected, stopping }
 export enum Notice {
     none,
     invalid-subscription,
+    invalid-file,
+    transfer-disabled,
     read-failed,
     invalid-qr,
     entries-skipped,
@@ -393,6 +395,8 @@ export component Desktop inherits Window {
     in property <bool> transfer-has-appearance;
     // Desktop: real profiles only (not Mock or Safe Dev). Android: the share sheet as well.
     in property <bool> transfer-available;
+    out property <bool> can-drop-file: !loading && !login-open && !consent-open
+        && helper-step == 0 && transfer-step == 0 && !transfer-busy;
     in property <bool> share-available;
     callback share-transfer(string, bool);
     callback export-transfer(string, bool);
@@ -444,6 +448,8 @@ export component Desktop inherits Window {
     animate background { duration: 160ms * Metrics.motion-scale; }
     private property <string> notice-text: {
         if notice == Notice.invalid-subscription { return @tr("Check the link or subscription."); }
+        if notice == Notice.invalid-file { return @tr("Unsupported or damaged import file."); }
+        if notice == Notice.transfer-disabled { return @tr("Transfer is disabled in this mode."); }
         if notice == Notice.read-failed { return @tr("Cannot read file or clipboard."); }
         if notice == Notice.invalid-qr { return @tr("Choose a PNG or JPEG with one QR code."); }
         if notice == Notice.entries-skipped { return @tr("Duplicate or invalid entries skipped."); }
