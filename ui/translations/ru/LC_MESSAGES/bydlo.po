@@ -488,6 +488,30 @@ msgid "Request log"
 msgstr "Журнал запросов"
 
 msgctxt "Desktop"
+msgid "Diagnostic report"
+msgstr "Диагностический отчёт"
+
+msgctxt "Desktop"
+msgid "Hide report"
+msgstr "Скрыть отчёт"
+
+msgctxt "Desktop"
+msgid "Review this snapshot before copying. Nothing is sent."
+msgstr "Проверьте отчёт перед копированием. Приложение никуда его не отправляет."
+
+msgctxt "Desktop"
+msgid "Copy report"
+msgstr "Скопировать отчёт"
+
+msgctxt "Desktop"
+msgid "Report copied."
+msgstr "Отчёт скопирован."
+
+msgctxt "Desktop"
+msgid "Could not copy the report."
+msgstr "Не удалось скопировать отчёт."
+
+msgctxt "Desktop"
 msgid "No requests"
 msgstr "Запросов нет"
 

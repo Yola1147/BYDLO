@@ -18,6 +18,39 @@ pub(super) fn bind(ui: &Desktop, policy: SafetyPolicy, state: Rc<RefCell<Vpn>>, 
     helper_action(ui, policy);
     restore_action(ui, policy);
     let weak = ui.as_weak();
+    let source = state.clone();
+    ui.on_preview_report(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let report = source.borrow().diagnostics.report(
+            ui.get_device_active(),
+            ui.get_mock(),
+            ui.get_safe(),
+        );
+        ui.set_diagnostic_text(report.into());
+    });
+    let weak = ui.as_weak();
+    // On Linux the clipboard owner must stay alive after setting the selection.
+    let clipboard = RefCell::new(None);
+    ui.on_copy_report(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let text = ui.get_diagnostic_text();
+        if text.is_empty() {
+            return;
+        }
+        let mut clipboard = clipboard.borrow_mut();
+        if clipboard.is_none() {
+            *clipboard = arboard::Clipboard::new().ok();
+        }
+        let copied = clipboard
+            .as_mut()
+            .is_some_and(|c| c.set_text(text.to_string()).is_ok());
+        ui.set_notice(if copied {
+            Notice::ReportCopied
+        } else {
+            Notice::ReportCopyFailed
+        });
+    });
+    let weak = ui.as_weak();
     ui.on_toggle(move || {
         if let Some(ui) = weak.upgrade() {
             state.borrow_mut().toggle(&ui, policy, &store);
@@ -31,6 +64,7 @@ pub(super) struct Vpn {
     pub(super) profiles: Profiles,
     pub(super) session: Option<Session>,
     pub(super) previous: Option<SessionStats>,
+    diagnostics: desktop::Diagnostics,
     pub(super) login: Option<PendingLogin>,
 }
 
@@ -73,8 +107,13 @@ impl Vpn {
         let Some(session) = self.session.as_mut() else {
             return;
         };
+        self.diagnostics.collect(session);
         if session.task.is_finished() {
             let result = tokio::runtime::Handle::current().block_on(&mut session.task);
+            self.diagnostics.collect(session);
+            if let Ok(Err(error)) = &result {
+                self.diagnostics.failure(*error);
+            }
             if !matches!(&result, Ok(Ok(()))) && session.take_disconnect() {
                 ui.set_connection_lost(true);
                 if !ui.get_mock() && !ui.get_safe() {
