@@ -109,7 +109,7 @@ async fn delayed_retry_checks_policy_before_touching_pending_changes() {
     assert_eq!(net.stop_tun(), Err(Refusal::Failed));
     os.fail_restore.store(false, Ordering::SeqCst);
     let services = Arc::new(Mutex::new(net));
-    let blocked = policy().with_saved_mock(true);
+    let blocked = SafetyPolicy::from_sources(|_| None, ["--mock"]);
     let result = tokio::time::timeout(
         Duration::from_secs(2),
         retry_recovery(blocked, services.clone()),
@@ -341,7 +341,11 @@ fn mock_policy_refuses_before_creating_service_storage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("system");
     assert!(matches!(
-        Network::open(&path, Fake::default(), policy().with_saved_mock(true)),
+        Network::open(
+            &path,
+            Fake::default(),
+            SafetyPolicy::from_sources(|_| None, ["--mock"])
+        ),
         Err(Refusal::Safety)
     ));
     assert!(!path.exists());
