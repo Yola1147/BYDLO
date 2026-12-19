@@ -368,6 +368,10 @@ msgid "Advanced"
 msgstr "Дополнительно"
 
 msgctxt "Desktop"
+msgid "Reduce motion"
+msgstr "Уменьшить анимацию"
+
+msgctxt "Desktop"
 msgid "Blue surface palette"
 msgstr "Голубая палитра поверхностей"
 
