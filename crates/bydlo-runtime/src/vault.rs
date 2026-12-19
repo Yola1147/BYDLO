@@ -326,6 +326,53 @@ impl<K: KeyStore> Vault<K> {
         self.append_batch(inputs, None)
     }
 
+    /// A failed state publication can leave records with the original 0.4 IDs.
+    /// Reuse only an exact match, never replace credentials referenced by a backup.
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn migrate_locked(
+        &self,
+        inputs: Vec<(String, ImportedProfile)>,
+        saved: &mut Vec<SavedProfile>,
+    ) -> Result<usize, VaultError> {
+        if inputs.is_empty() {
+            return Ok(0);
+        }
+        let mut data = if saved.is_empty() {
+            self.profiles_or_default()?
+        } else {
+            self.profiles()?
+        };
+        let mut ids: std::collections::HashSet<_> = saved.iter().map(|p| p.id.clone()).collect();
+        let initial = saved.len();
+        let mut changed = false;
+        for (id, input) in inputs {
+            let publish = ids.insert(id.clone());
+            if let Some(record) = data.profiles_v1.get(&id) {
+                if record.unlock(&input.profile)? != input {
+                    return Err(VaultError::Invalid);
+                }
+                if publish {
+                    saved.push(SavedProfile {
+                        id,
+                        profile: input.profile,
+                    });
+                }
+            } else if publish {
+                saved.push(data.insert(id, &input)?);
+                changed = true;
+            } else {
+                return Err(VaultError::Invalid);
+            }
+            if saved.len() > crate::profiles::MAX_PROFILES {
+                return Err(VaultError::Invalid);
+            }
+        }
+        if changed {
+            self.save_records(&data)?;
+        }
+        Ok(saved.len() - initial)
+    }
+
     pub(crate) fn append_batch(
         &self,
         inputs: &[ImportedProfile],

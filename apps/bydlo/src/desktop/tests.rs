@@ -433,6 +433,42 @@ fn mock_desktop_session() {
     snapshot(&ui, 41, 600., 640.);
     ui.invoke_cancel_transfer();
     ui.set_transfer_step(0);
+    // The migration sheet uses the selected language and never displays profile names.
+    use super::generated::MigrationStep;
+    use bydlo_runtime::migration::{NotMigrated, Report, Skipped};
+    ui.set_migration_step(MigrationStep::Confirm);
+    assert!(!ui.get_can_drop_file());
+    snapshot(&ui, 42, 380., 640.);
+    let mut report = Report {
+        migrated: 2,
+        already_present: 1,
+        damaged_profiles: 1,
+        skipped: vec![Skipped {
+            name: "private".into(),
+            reason: NotMigrated::VaultLocked,
+        }],
+        ..Report::default()
+    };
+    transfer::show_migration_report(&ui, &report);
+    assert_eq!(ui.get_migration_step(), MigrationStep::Retry);
+    assert!(ui.get_migration_pending());
+    assert_eq!(
+        ui.get_migration_summary().as_str(),
+        "Перенесено: 2. Уже есть: 1. Пропущено: 2."
+    );
+    snapshot(&ui, 43, 380., 640.);
+    ui.invoke_select_language(Language::En);
+    report.skipped.clear();
+    transfer::show_migration_report(&ui, &report);
+    assert_eq!(ui.get_migration_step(), MigrationStep::Complete);
+    assert!(!ui.get_migration_pending());
+    assert_eq!(
+        ui.get_migration_summary().as_str(),
+        "Copied: 2. Already present: 1. Skipped: 1."
+    );
+    snapshot(&ui, 44, 380., 640.);
+    ui.invoke_select_language(Language::Ru);
+    ui.set_migration_step(MigrationStep::Closed);
     ui.set_page(0);
     ui.global::<super::generated::Metrics>().set_touch(false);
     // Any accent colour (#680): live edits wait for six digits, Enter

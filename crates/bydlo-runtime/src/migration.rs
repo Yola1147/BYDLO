@@ -2,7 +2,7 @@
 //! only read. A marker in the 0.9 data directory stops later runs, so profiles the user
 //! deletes in 0.9 do not come back.
 use crate::{
-    storage::{Language, Loaded, State, Store, StoreError, atomic},
+    storage::{Language, Loaded, Store, StoreError, atomic, writer_lock},
     vault::{Vault, VaultError},
 };
 use bydlo_core::legacy04::{self, DocumentError, SkipReason};
@@ -58,7 +58,7 @@ pub struct Report {
     pub already_present: usize,
     pub skipped: Vec<Skipped>,
     pub damaged_profiles: usize,
-    /// Subscriptions and chains have no 0.9 equivalent yet; their profiles are migrated
+    /// The migration does not recreate subscriptions or chains. It copies their profiles
     /// as standalone profiles.
     pub subscriptions: usize,
     pub chains: usize,
@@ -87,10 +87,22 @@ pub fn pending(store: &Store, legacy: &Path) -> bool {
     !store.directory().join(MARKER).exists() && legacy.join("profiles.json").exists()
 }
 
-/// Copy 0.4 profiles from `legacy` into `store` and `vault`.
+/// Probe the default 0.4 directory without opening either keyring.
+pub fn pending_local(store: &Store) -> bool {
+    bydlo_platform::legacy04::data_directory().is_some_and(|dir| pending(store, &dir))
+}
+
+/// Called only after the user confirms the desktop prompt.
+pub fn migrate_local(store: &Store) -> Result<Report, MigrationError> {
+    let dir = bydlo_platform::legacy04::data_directory().ok_or(MigrationError::NoLegacyData)?;
+    let secrets = bydlo_platform::legacy04::secrets(dir.clone());
+    migrate(store, bydlo_platform::OsKeyring, &dir, &secrets)
+}
+
+/// Copy 0.4 profiles from `legacy` into `store`.
 pub fn migrate<K: KeyStore>(
     store: &Store,
-    vault: &Vault<K>,
+    keys: K,
     legacy: &Path,
     secrets: &impl LegacySecrets,
 ) -> Result<Report, MigrationError> {
@@ -103,10 +115,7 @@ pub fn migrate<K: KeyStore>(
         DocumentError::NewerVersion => MigrationError::NewerVersion,
         DocumentError::Damaged => MigrationError::Damaged,
     })?;
-    let mut state: State = match store.load()? {
-        Loaded::Current(state) => state,
-        Loaded::Recovered(_) => return Err(MigrationError::StateRecovered),
-    };
+    let mut inputs = Vec::new();
     let mut report = Report {
         damaged_profiles: document.damaged_profiles,
         subscriptions: document.subscriptions,
@@ -115,10 +124,7 @@ pub fn migrate<K: KeyStore>(
     };
     for legacy_profile in &document.profiles {
         let id = legacy_profile.id.to_string();
-        if state.profiles.iter().any(|p| p.id == id) {
-            report.already_present += 1;
-            continue;
-        }
+
         let skip = |reason: NotMigrated| Skipped {
             name: legacy_profile.name.clone(),
             reason,
@@ -135,20 +141,35 @@ pub fn migrate<K: KeyStore>(
             }
         };
         match legacy_profile.convert(&values) {
-            Ok(imported) => {
-                state.profiles.push(vault.insert_profile(id, imported)?);
-                report.migrated += 1;
-            }
+            Ok(imported) => inputs.push((id, imported)),
             Err(reason) => report.skipped.push(skip(reason.into())),
         }
     }
+    let _guard = writer_lock(store.directory()).map_err(StoreError::Io)?;
+    if store
+        .directory()
+        .join(MARKER)
+        .try_exists()
+        .map_err(StoreError::Io)?
+    {
+        return Err(MigrationError::AlreadyDone);
+    }
+    let Loaded::Current(mut state) = store.load_locked()? else {
+        return Err(MigrationError::StateRecovered);
+    };
+    #[cfg(target_os = "linux")]
+    let keys = crate::profiles::key_file::select(store, keys, state.settings.linux_key_file);
+    let vault = Vault::new(store, keys);
     if state.settings.language.is_none()
         && let Some(settings) = read_optional(&legacy.join("settings.json"))?
     {
         report.language = legacy04::language(&settings);
         state.settings.language = report.language.as_deref().and_then(Language::from_code);
     }
-    store.save(&state)?;
+    let total = inputs.len();
+    report.migrated = vault.migrate_locked(inputs, &mut state.profiles)?;
+    report.already_present = total - report.migrated;
+    store.save_migration_locked(&state)?;
     if !report.retry_possible() {
         atomic(&store.directory().join(MARKER), b"1\n").map_err(StoreError::from)?;
     }

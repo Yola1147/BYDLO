@@ -728,6 +728,38 @@ msgid "Transfer"
 msgstr "Перенос"
 
 msgctxt "Desktop"
+msgid "Copy profiles from BYDLO 0.4…"
+msgstr "Перенести профили из BYDLO 0.4…"
+
+msgctxt "Desktop"
+msgid "Profiles from BYDLO 0.4"
+msgstr "Профили из BYDLO 0.4"
+
+msgctxt "Desktop"
+msgid "Copy supported profiles with their passwords and keys? The language is copied if unset. BYDLO 0.4 data stays unchanged."
+msgstr "Перенести поддерживаемые профили вместе с паролями и ключами? Если язык ещё не выбран, он тоже перенесётся. Данные BYDLO 0.4 останутся без изменений."
+
+msgctxt "Desktop"
+msgid "Copy profiles"
+msgstr "Перенести"
+
+msgctxt "Desktop"
+msgid "Copied: {}. Already present: {}. Skipped: {}."
+msgstr "Перенесено: {}. Уже есть: {}. Пропущено: {}."
+
+msgctxt "Desktop"
+msgid "Unlock the keyring and retry to copy the remaining profiles."
+msgstr "Разблокируйте хранилище ключей и повторите перенос оставшихся профилей."
+
+msgctxt "Desktop"
+msgid "Could not copy profiles. Check the files and unlock the keyring before retrying."
+msgstr "Не удалось перенести профили. Проверьте файлы, разблокируйте хранилище ключей и повторите попытку."
+
+msgctxt "Desktop"
+msgid "Close"
+msgstr "Закрыть"
+
+msgctxt "Desktop"
 msgid "Transfer is disabled in this mode."
 msgstr "Перенос отключён в этом режиме."
 
