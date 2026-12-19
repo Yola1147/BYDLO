@@ -64,7 +64,18 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
+        env:
+          BYDLO_SCREENSHOTS: ${{ github.workspace }}/.tmp/screenshots
         run: cargo test --workspace --locked
+      - name: Keep the Mock Mode screenshots for the documentation
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mock-screenshots
+          path: .tmp/screenshots
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
       - name: Test release archive layout with fixtures
         run: cargo test --locked -p bydlo-runtime --example offline
 
