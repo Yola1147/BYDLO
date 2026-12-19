@@ -399,6 +399,12 @@ impl Store {
         atomic(&self.path(), &bytes)?;
         Ok(())
     }
+    /// Before retiring a secret, make recovery point to the committed list too.
+    pub(crate) fn refresh_backup_locked(&self) -> Result<(), StoreError> {
+        atomic(&self.backup(), &fs::read(self.path())?)?;
+        Ok(())
+    }
+
     /// Call after the user accepts recovery. Never overwrite an unknown newer schema.
     pub fn restore_backup(&self) -> Result<(), StoreError> {
         let _lock = writer_lock(&self.dir)?;

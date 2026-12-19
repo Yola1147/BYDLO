@@ -291,6 +291,14 @@ impl<K: KeyStore> Vault<K> {
         Ok(saved)
     }
 
+    pub(crate) fn remove_locked(&self, id: &str) -> Result<(), VaultError> {
+        let mut data = self.profiles()?;
+        if data.profiles_v1.remove(id).is_some() {
+            self.save_records(&data)?;
+        }
+        Ok(())
+    }
+
     fn save_records(&self, data: &Profiles) -> Result<(), VaultError> {
         let mut bytes = Zeroizing::new(Vec::new());
         serde_json::to_writer(&mut *bytes, data).map_err(|_| VaultError::Invalid)?;

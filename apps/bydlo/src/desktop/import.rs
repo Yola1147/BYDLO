@@ -100,6 +100,13 @@ pub(super) fn bind(
             }
         });
     }
+    let current = state.clone();
+    let saved = state.clone();
+    ui.bind_profile_edits(
+        (!ui.get_mock() && !ui.get_safe()).then(|| store.clone()),
+        move || current.borrow().profiles.clone(),
+        move |profiles| saved.borrow_mut().profiles = profiles,
+    );
     if ui.get_mock() {
         let mut state = state.borrow_mut();
         state.profiles.append(desktop::parse_subscription(

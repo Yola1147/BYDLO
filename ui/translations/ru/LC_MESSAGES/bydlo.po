@@ -133,8 +133,8 @@ msgid "These profiles already exist."
 msgstr "Эти профили уже в списке."
 
 msgctxt "Desktop"
-msgid "Profiles changed on disk. Reopen the app before importing."
-msgstr "Профили на диске изменились. Перезапустите приложение перед импортом."
+msgid "Profiles changed on disk. Reopen the app."
+msgstr "Профили на диске изменились. Перезапустите приложение."
 
 msgctxt "Desktop"
 msgid "Profiles added. Selection unchanged."
@@ -1058,3 +1058,39 @@ msgstr "Старая ссылка перестанет работать. Пос�
 msgctxt "Desktop"
 msgid "Confirm"
 msgstr "Подтвердить"
+
+msgctxt "Desktop"
+msgid "Edit profile {}"
+msgstr "Изменить профиль «{}»"
+
+msgctxt "Desktop"
+msgid "Enter a name of 1–80 characters without control characters."
+msgstr "Введите имя длиной от 1 до 80 символов без управляющих знаков."
+
+msgctxt "Desktop"
+msgid "Disconnect before deleting this profile."
+msgstr "Чтобы удалить этот профиль, сначала отключитесь."
+
+msgctxt "Desktop"
+msgid "Profile deleted. Reopen the app to finish removing its secrets."
+msgstr "Профиль удалён. Перезапустите приложение, чтобы завершить удаление секретов."
+
+msgctxt "Desktop"
+msgid "Delete profile?"
+msgstr "Удалить профиль?"
+
+msgctxt "Desktop"
+msgid "Profile name"
+msgstr "Имя профиля"
+
+msgctxt "Desktop"
+msgid "“{}” and its saved credentials will be removed from this device."
+msgstr "Профиль «{}» и его учётные данные будут удалены с этого устройства."
+
+msgctxt "Desktop"
+msgid "Delete…"
+msgstr "Удалить…"
+
+msgctxt "Desktop"
+msgid "Delete"
+msgstr "Удалить"

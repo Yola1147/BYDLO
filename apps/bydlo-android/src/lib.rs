@@ -58,6 +58,13 @@ fn storage(
         ui.show_profiles(&profiles, 0);
     }
     let profiles = std::rc::Rc::new(RefCell::new(profiles));
+    let current = profiles.clone();
+    let saved = profiles.clone();
+    ui.bind_profile_edits(
+        Some(store.clone()),
+        move || current.borrow().clone(),
+        move |profiles| *saved.borrow_mut() = profiles,
+    );
     let restored = profiles.clone();
     ui.bind_restore(store.clone(), move |profiles| {
         *restored.borrow_mut() = profiles
@@ -180,6 +187,11 @@ mod tests {
         assert_eq!(ui.get_phase(), Phase::Idle);
         ui.invoke_toggle();
         assert_eq!(ui.get_phase(), Phase::Connected);
+        ui.bind_profile_edits(None, Default::default, |_| panic!("active profile edited"));
+        ui.invoke_edit_profile(0, "".into(), true);
+        assert_eq!(ui.get_notice(), Notice::ActiveProfile);
+        assert!(!ui.get_loading());
+        ui.set_notice(Notice::None);
         for (x, page) in [(195., 1), (325., 2), (65., 0)] {
             let position = slint::LogicalPosition::new(x, 754.);
             let button = PointerEventButton::Left;

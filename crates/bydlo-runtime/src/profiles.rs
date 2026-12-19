@@ -14,6 +14,7 @@ use std::sync::Arc;
 pub(crate) mod key_file;
 
 pub const MAX_PROFILES: usize = 2048;
+const PENDING_DELETE: &str = "profile-delete.pending";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
@@ -30,8 +31,45 @@ pub enum ProfileError {
     Recovery,
     #[error("all profiles are already present")]
     Duplicate,
-    #[error("active profile changed on disk")]
+    #[error("invalid profile name")]
+    InvalidName,
+    #[error("cannot delete an active profile")]
+    Active,
+    #[error("profiles changed on disk")]
     Changed,
+}
+
+#[derive(Debug)]
+pub enum ProfileEdit {
+    Rename(String),
+    Delete,
+}
+
+#[allow(missing_debug_implementations)]
+pub struct EditedProfiles {
+    pub profiles: Profiles,
+    pub cleanup_pending: bool,
+}
+
+// A crash after committing state.json must leave at most an orphaned secret.
+// Retry only the recorded deletion, never sweep unrelated vault entries.
+fn finish_delete<K: bydlo_platform::KeyStore>(
+    store: &Store,
+    vault: &Vault<K>,
+    state: &crate::storage::State,
+) -> Result<(), ProfileError> {
+    let path = store.directory().join(PENDING_DELETE);
+    let id = match std::fs::read_to_string(&path) {
+        Ok(id) => id,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(StoreError::Io(e).into()),
+    };
+    if !state.profiles.iter().any(|p| p.id == id) {
+        store.refresh_backup_locked()?;
+        vault.remove_locked(&id)?;
+    }
+    std::fs::remove_file(path).map_err(StoreError::Io)?;
+    Ok(())
 }
 
 #[derive(Default, Clone)]
@@ -75,6 +113,30 @@ fn additions<'a>(
     Ok(new)
 }
 
+pub(crate) fn clone_profile(p: &ImportedProfile) -> ImportedProfile {
+    use bydlo_core::profile::{Credentials, Secret};
+    let s = |v: &Secret<String>| Secret::new(v.expose().clone());
+    ImportedProfile {
+        profile: p.profile.clone(),
+        credentials: match &p.credentials {
+            Credentials::Anonymous => Credentials::Anonymous,
+            Credentials::Login { username, password } => Credentials::Login {
+                username: s(username),
+                password: s(password),
+            },
+            Credentials::Uuid(id) => Credentials::Uuid(Secret::new(*id.expose())),
+            Credentials::Password(v) => Credentials::Password(s(v)),
+            Credentials::Tuic { uuid, password } => Credentials::Tuic {
+                uuid: Secret::new(*uuid.expose()),
+                password: s(password),
+            },
+            Credentials::OpenVpn(v) => Credentials::OpenVpn(s(v)),
+            Credentials::AmneziaWg(v) => Credentials::AmneziaWg(s(v)),
+        },
+        options: Secret::new(p.options.expose().clone()),
+    }
+}
+
 impl Profiles {
     pub fn load(store: &Store) -> Result<Self, ProfileError> {
         Self::load_with(store, bydlo_platform::OsKeyring)
@@ -108,6 +170,87 @@ impl Profiles {
         Self::read_or_append(store, keys, Some(data), pinned)
     }
 
+    /// Pass no store for in-memory desktop sessions. Indices refer to this snapshot.
+    pub fn edit(
+        &self,
+        store: Option<&Store>,
+        index: usize,
+        edit: ProfileEdit,
+        active: Option<usize>,
+    ) -> Result<EditedProfiles, ProfileError> {
+        self.edit_with(store, bydlo_platform::OsKeyring, index, edit, active)
+    }
+
+    pub(crate) fn edit_with(
+        &self,
+        store: Option<&Store>,
+        keys: impl bydlo_platform::KeyStore,
+        index: usize,
+        edit: ProfileEdit,
+        active: Option<usize>,
+    ) -> Result<EditedProfiles, ProfileError> {
+        let target = self.0.get(index).ok_or(ProfileError::Changed)?;
+        let mut updated = self.clone();
+        let deleting = matches!(edit, ProfileEdit::Delete);
+        match edit {
+            ProfileEdit::Rename(name) => {
+                let name = name.trim();
+                if name.is_empty()
+                    || name.chars().count() > 80
+                    || name.chars().any(char::is_control)
+                {
+                    return Err(ProfileError::InvalidName);
+                }
+                let mut item = clone_profile(target);
+                item.profile.name = Some(name.to_owned());
+                updated.0[index] = Arc::new(item);
+            }
+            ProfileEdit::Delete => {
+                if active == Some(index) {
+                    return Err(ProfileError::Active);
+                }
+                updated.0.remove(index);
+            }
+        }
+        let mut result = EditedProfiles {
+            profiles: updated,
+            cleanup_pending: false,
+        };
+        let Some(store) = store else {
+            return Ok(result);
+        };
+        let _guard = writer_lock(store.directory()).map_err(StoreError::Io)?;
+        let Loaded::Current(mut state) = store.load_locked()? else {
+            return Err(ProfileError::Recovery);
+        };
+        #[cfg(target_os = "linux")]
+        let keys = key_file::select(store, keys, state.settings.linux_key_file);
+        let vault = Vault::new(store, keys);
+        finish_delete(store, &vault, &state)?;
+        if !self.items().eq(vault.unlock_all(&state.profiles)?.iter()) {
+            return Err(ProfileError::Changed);
+        }
+        if !deleting {
+            state.profiles[index]
+                .profile
+                .name
+                .clone_from(&result.profiles.0[index].profile.name);
+            store.save_locked(&state)?;
+        } else {
+            let removed = state.profiles.remove(index);
+            crate::storage::atomic(
+                &store.directory().join(PENDING_DELETE),
+                removed.id.as_bytes(),
+            )
+            .map_err(StoreError::Io)?;
+            store.save_locked(&state)?;
+            #[cfg(target_os = "android")]
+            crate::vpn::profile_removed(index);
+            result.cleanup_pending = finish_delete(store, &vault, &state).is_err();
+        }
+        Ok(result)
+    }
+
     pub(crate) fn read_or_append(
         store: &Store,
         keys: impl bydlo_platform::KeyStore,
@@ -125,6 +268,7 @@ impl Profiles {
         #[cfg(target_os = "linux")]
         let keys = key_file::select(store, keys, state.settings.linux_key_file);
         let vault = Vault::new(store, keys);
+        finish_delete(store, &vault, &state)?;
         // Validate the current bindings before publishing any additional record.
         let mut items = vault.unlock_all(&state.profiles)?;
         if let Some((i, active)) = pinned
@@ -152,7 +296,7 @@ impl Profiles {
         Ok((Self(items.into_iter().map(Arc::new).collect()), index))
     }
 
-    /// Unlocked profiles, for the `.bydlo` export only.
+    /// Unlocked profiles for internal runtime operations.
     pub(crate) fn items(&self) -> impl Iterator<Item = &ImportedProfile> {
         self.0.iter().map(Arc::as_ref)
     }
