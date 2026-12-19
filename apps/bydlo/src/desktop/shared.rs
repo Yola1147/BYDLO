@@ -90,6 +90,19 @@ impl Desktop {
         Ok(())
     }
 
+    pub(super) fn import_theme_file(&self, bytes: &[u8]) {
+        let mut settings = self.prefs();
+        if bydlo_runtime::theme::apply(&mut settings, bytes).is_err() {
+            self.set_notice(Notice::ThemeInvalid);
+            return;
+        }
+        self.set_theme(settings.theme as i32);
+        self.apply_accent(settings.accent);
+        self.set_tinted(settings.tinted);
+        self.set_accent_invalid(false);
+        self.set_notice(Notice::ThemeImported);
+    }
+
     fn apply_accent(&self, accent: Accent) {
         let palette = color::palette(accent.0);
         self.set_accent_hex(accent.0.to_string().into());
