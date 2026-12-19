@@ -1162,3 +1162,27 @@ msgstr "Подписки обновлены."
 msgctxt "Desktop"
 msgid "Check the subscription name, HTTPS URL and server list. No changes were saved."
 msgstr "Проверьте название подписки, HTTPS-ссылку и список серверов. Изменения не сохранены."
+
+msgctxt "Desktop"
+msgid "WireGuard, AmneziaWG and OpenVPN always use the VPN interface. In proxy mode, configure apps to use 127.0.0.1:1080."
+msgstr "WireGuard, AmneziaWG и OpenVPN всегда используют VPN. В режиме «Прокси» укажите в приложении адрес 127.0.0.1:1080."
+
+msgctxt "Desktop"
+msgid "sing-box (including OpenVPN)"
+msgstr "sing-box (включая OpenVPN)"
+
+msgctxt "Desktop"
+msgid "Xray"
+msgstr "Xray"
+
+msgctxt "Desktop"
+msgid "AmneziaWG / WireGuard"
+msgstr "AmneziaWG / WireGuard"
+
+msgctxt "Desktop"
+msgid "Apps outside the VPN (comma-separated package names)"
+msgstr "Приложения вне VPN (имена пакетов через запятую)"
+
+msgctxt "Desktop"
+msgid "org.example.app, org.example.chat"
+msgstr "org.example.app, org.example.chat"

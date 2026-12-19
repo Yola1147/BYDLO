@@ -65,7 +65,8 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
         } else {
             Routing::All
         };
-        vpn::connect(&profiles.borrow(), index, routing);
+        let options = ui.prefs().android.unwrap_or_default();
+        vpn::connect(&profiles.borrow(), index, routing, &options);
         // Show the same failure again after another attempt.
         shown.set(None);
     });
@@ -91,6 +92,10 @@ fn notice(error: Error) -> Notice {
         Error::Engine(engines::Error::Config(bydlo_runtime::import::ConfigError::Option)) => {
             Notice::UnsupportedOptions
         }
+        Error::Engine(engines::Error::Config(bydlo_runtime::import::ConfigError::PlainVless)) => {
+            Notice::XrayPlainVless
+        }
+        Error::Engine(engines::Error::Unsupported) => Notice::ProtocolUnsupported,
         Error::Engine(engines::Error::Config(_)) => Notice::ProtocolUnsupported,
         Error::Engine(_) | Error::Interface => Notice::ConnectionFailed,
     }

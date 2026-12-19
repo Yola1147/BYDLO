@@ -87,6 +87,19 @@ pub struct Settings {
     pub device_mode: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telegram_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub android: Option<AndroidOptions>,
+}
+
+/// Absent in older settings: whole device with all engines enabled.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AndroidOptions {
+    pub proxy: bool,
+    pub disable_sing_box: bool,
+    pub disable_xray: bool,
+    pub disable_awg: bool,
+    pub excluded_apps: String,
 }
 
 impl Settings {
