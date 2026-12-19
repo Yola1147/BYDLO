@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 class MainActivity : NativeActivity() {
     // Results of document requests, read by Rust through takeTransfer (bydlo-platform,
-    // android/documents.rs). First byte: 1 opened (see opened()), 2 saved, 3 save failed,
+    // documents.rs). First byte: 1 opened (see opened()), 2 saved, 3 save failed,
     // 4 read failed, 5 cancelled.
     private val results = ConcurrentLinkedQueue<ByteArray>()
     @Volatile private var saving: ByteArray? = null
