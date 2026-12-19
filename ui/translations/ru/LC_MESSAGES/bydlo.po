@@ -500,6 +500,34 @@ msgid "Quit"
 msgstr "Выйти"
 
 msgctxt "Desktop"
+msgid "This data requires a newer BYDLO. Update the app."
+msgstr "Данные записаны более новой версией BYDLO. Обновите приложение."
+
+msgctxt "Desktop"
+msgid "Local data is damaged. No usable backup was found."
+msgstr "Данные повреждены. Исправной резервной копии нет."
+
+msgctxt "Desktop"
+msgid "Cannot read local data. Check file access."
+msgstr "Не удалось прочитать данные. Проверьте доступ к файлам."
+
+msgctxt "Desktop"
+msgid "Restore profiles and settings from the backup? The damaged file will be kept."
+msgstr "Восстановить профили и настройки из копии? Повреждённый файл сохранится."
+
+msgctxt "Desktop"
+msgid "Local data is damaged. A backup is available."
+msgstr "Данные повреждены. Доступна резервная копия."
+
+msgctxt "Desktop"
+msgid "Confirm restore"
+msgstr "Подтвердить"
+
+msgctxt "Desktop"
+msgid "Restore backup"
+msgstr "Восстановить из копии"
+
+msgctxt "Desktop"
 msgid "Dismiss"
 msgstr "Закрыть"
 

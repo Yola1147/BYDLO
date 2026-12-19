@@ -149,7 +149,6 @@ type SaveTask = tokio::task::JoinHandle<Result<(), StoreError>>;
 
 fn preferences(
     mut prefs: Settings,
-    writable: bool,
     data: Arc<Store>,
     pending: Rc<RefCell<Option<SaveTask>>>,
 ) -> impl FnMut(&Desktop) {
@@ -161,7 +160,10 @@ fn preferences(
         {
             ui.set_notice(Notice::PreferencesSaveFailed);
         }
-        if writable && saving.is_none() && prefs != current {
+        if ui.get_storage_state() == generated::StorageState::Ready
+            && saving.is_none()
+            && prefs != current
+        {
             prefs = current.clone();
             let store = data.clone();
             *saving = Some(tokio::task::spawn_blocking(move || {
@@ -202,13 +204,17 @@ pub(super) fn run(policy: SafetyPolicy) -> Result<(), Box<dyn std::error::Error>
         });
     }
     ui.set_zap_supported(cfg!(any(windows, target_os = "linux")));
-    let prefs = store.settings().ok();
+    let prefs = ui.read_settings(&store);
     ui.configure(prefs.as_ref().unwrap_or(&Settings::default()))?;
     if prefs.is_none() {
-        ui.set_notice(Notice::PreferencesSaveFailed);
+        ui.set_transfer_available(false);
     }
 
     let vpn = Rc::new(RefCell::new(Vpn::default()));
+    let restored = vpn.clone();
+    ui.bind_restore(store.clone(), move |profiles| {
+        restored.borrow_mut().profiles = profiles
+    });
     import::bind(&ui, vpn.clone(), store.clone())?;
     theme::bind(&ui);
     transfer::bind(&ui, vpn.clone(), store.clone());
@@ -228,9 +234,8 @@ pub(super) fn run(policy: SafetyPolicy) -> Result<(), Box<dyn std::error::Error>
     let state = vpn.clone();
     let telegram = tg.clone();
     let timer = slint::Timer::default();
-    let writable = prefs.is_some();
     let writes = Rc::new(RefCell::new(None));
-    let mut save = preferences(ui.prefs(), writable, store.clone(), writes.clone());
+    let mut save = preferences(ui.prefs(), store.clone(), writes.clone());
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(200),
@@ -252,7 +257,7 @@ pub(super) fn run(policy: SafetyPolicy) -> Result<(), Box<dyn std::error::Error>
     if let Some(task) = writes.borrow_mut().take() {
         let _ = runtime.block_on(task);
     }
-    if writable {
+    if ui.get_storage_state() == generated::StorageState::Ready {
         store.save_desktop(ui.prefs())?;
     }
     result?;

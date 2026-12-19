@@ -9,15 +9,13 @@ use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 
 pub(crate) struct Saver {
     store: Arc<Store>,
-    /// `None` after a failed read: never overwrite settings that could not be read.
-    saved: Rc<RefCell<Option<Settings>>>,
     _timer: slint::Timer,
 }
 
 /// Show the saved settings and keep later changes.
 pub(crate) fn bind(ui: &Desktop, store: Arc<Store>) -> Saver {
-    let shown = match store.settings() {
-        Ok(settings) => {
+    let shown = match ui.read_settings(&store) {
+        Some(settings) => {
             if ui.show_settings(&settings).is_err() {
                 ui.set_notice(Notice::LanguageSwitchFailed);
             }
@@ -25,23 +23,23 @@ pub(crate) fn bind(ui: &Desktop, store: Arc<Store>) -> Saver {
             ui.set_device_mode(true);
             Some(ui.prefs())
         }
-        Err(_) => {
-            ui.set_notice(Notice::PreferencesSaveFailed);
-            None
-        }
+        None => None,
     };
-    let saved = Rc::new(RefCell::new(shown));
+    let last = RefCell::new(shown);
     let busy = Rc::new(std::cell::Cell::new(false));
     let timer = slint::Timer::default();
     let weak = ui.as_weak();
-    let (data, last) = (store.clone(), saved.clone());
+    let data = store.clone();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(500),
         move || {
             let Some(ui) = weak.upgrade() else { return };
             let current = ui.prefs();
-            if busy.get() || last.borrow().as_ref().is_none_or(|last| *last == current) {
+            if busy.get()
+                || ui.get_storage_state() != super::generated::StorageState::Ready
+                || last.borrow().as_ref() == Some(&current)
+            {
                 return;
             }
             *last.borrow_mut() = Some(current.clone());
@@ -61,7 +59,6 @@ pub(crate) fn bind(ui: &Desktop, store: Arc<Store>) -> Saver {
     );
     Saver {
         store,
-        saved,
         _timer: timer,
     }
 }
@@ -69,7 +66,7 @@ pub(crate) fn bind(ui: &Desktop, store: Arc<Store>) -> Saver {
 impl Saver {
     /// Write the last changes before the window closes. An equal file is not written again.
     pub(crate) fn finish(self, ui: &Desktop) {
-        if self.saved.borrow().is_some() {
+        if ui.get_storage_state() == super::generated::StorageState::Ready {
             let _ = self.store.save_desktop(ui.prefs());
         }
     }
@@ -101,13 +98,48 @@ pub(crate) mod tests {
         let ui = Desktop::new().unwrap();
         let _saver = bind(&ui, store);
         assert_eq!(ui.prefs(), saved);
+        // A valid backup is offered but never published before confirmation.
+        let store = Arc::new(Store::at(dir.path().to_owned()));
+        store.save_desktop(Settings::default()).unwrap();
+        let path = dir.path().join("state.json");
+        std::fs::write(&path, b"broken").unwrap();
+        let ui = Desktop::new().unwrap();
+        ui.set_android(true);
+        let saver = bind(&ui, store.clone());
+        ui.bind_restore(store.clone(), |_| {});
+        assert_eq!(
+            ui.get_storage_state(),
+            crate::generated::StorageState::Backup
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+        store.restore_backup().unwrap();
+        assert!(ui.show_restored_settings(&store.settings().unwrap()));
+        assert_eq!(ui.prefs(), saved);
+        ui.set_theme(1);
+        saver.finish(&ui);
+        assert_eq!(store.settings().unwrap().theme, Theme::Light);
+        let future = br#"{"version":999,"state":{}}"#;
+        std::fs::write(&path, future).unwrap();
+        let ui = Desktop::new().unwrap();
+        let saver = bind(&ui, store.clone());
+        assert_eq!(
+            ui.get_storage_state(),
+            crate::generated::StorageState::Newer
+        );
+        ui.bind_restore(store.clone(), |_| {});
+        ui.invoke_restore_state();
+        saver.finish(&ui);
+        assert_eq!(std::fs::read(&path).unwrap(), future);
         // A damaged file is reported and stays as it is.
         let damaged = tempfile::tempdir().unwrap();
         let file = damaged.path().join("state.json");
         std::fs::write(&file, b"bad").unwrap();
         let ui = Desktop::new().unwrap();
         bind(&ui, Arc::new(Store::at(damaged.path().to_owned()))).finish(&ui);
-        assert_eq!(ui.get_notice(), Notice::PreferencesSaveFailed);
+        assert_eq!(
+            ui.get_storage_state(),
+            crate::generated::StorageState::Damaged
+        );
         assert_eq!(std::fs::read(&file).unwrap(), b"bad");
     }
 }
