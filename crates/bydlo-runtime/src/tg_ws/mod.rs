@@ -5,9 +5,11 @@ mod http2;
 mod protocol;
 mod records;
 mod routes;
+mod tool;
 pub use config::{Config, DOMAINS_URL, DomainSource, domain_source};
 use routes::{Connected, Router};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+pub use tool::{Telegram, ToolError, configured_port, regenerate, save_port};
 type Journal = dyn Fn(&str) + Send + Sync;
 
 /// Per-instance counters. No addresses, request contents or keys are retained.
@@ -68,6 +70,8 @@ pub enum Error {
     Port,
     #[error("local socket unavailable")]
     Socket,
+    #[error("local port already in use")]
+    InUse,
     #[error("invalid Telegram handshake")]
     Handshake,
     #[error("invalid Telegram packet length")]
@@ -177,6 +181,14 @@ fn telegram_link(config: &Config, port: u16, key: &[u8; 16]) -> Secret<Zeroizing
     Secret::new(link)
 }
 
+fn bind_error(e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        Error::InUse
+    } else {
+        Error::Socket
+    }
+}
+
 impl TgWsProxy {
     /// Generate a fresh per-installation key for the secret store.
     pub fn generate_secret() -> Result<Secret<Zeroizing<[u8; 16]>>> {
@@ -212,7 +224,9 @@ impl TgWsProxy {
     ) -> Result<Self> {
         // Like `network::Client::online`: a caller-supplied policy cannot lift the process lock.
         ensure_process_allows(GuardedAction::StartEngine)?;
-        let listener = TcpListener::bind(local_address(policy, &config)?).await?;
+        let listener = TcpListener::bind(local_address(policy, &config)?)
+            .await
+            .map_err(bind_error)?;
         Ok(Self {
             listener,
             config,
@@ -263,10 +277,11 @@ impl TgWsProxy {
         let mut refreshes = JoinSet::new();
         let mut timer = tokio::time::interval(Duration::from_secs(3600));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
+        let mut accept_failures = 0;
+        let result = loop {
             tokio::select! {
                 biased;
-                _ = &mut shutdown => break,
+                _ = &mut shutdown => break Ok(()),
                 _ = timer.tick(), if refresh.is_some() && refreshes.is_empty() => {
                     if let Some(source) = refresh.clone() {
                         refreshes.spawn(config::refresh(source));
@@ -289,10 +304,15 @@ impl TgWsProxy {
                 incoming = self.listener.accept() => {
                     // One failed accept (aborted handshake, descriptor limit) must not stop the proxy.
                     let Ok((client, peer)) = incoming else {
+                        accept_failures += 1;
+                        if accept_failures >= 10 {
+                            break Err(Error::Socket);
+                        }
                         on_error(Error::Socket);
                         tokio::time::sleep(ACCEPT_RETRY).await;
                         continue;
                     };
+                    accept_failures = 0;
                     if tasks.len() >= MAX_CLIENTS {
                         drop(client);
                         on_error(Error::Busy);
@@ -313,13 +333,13 @@ impl TgWsProxy {
                     });
                 }
             }
-        }
+        };
         drop(self.listener);
         refreshes.shutdown().await;
         fillers.shutdown().await;
         tasks.shutdown().await;
         router.stats.active.store(0, Relaxed);
-        Ok(())
+        result
     }
 }
 

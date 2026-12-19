@@ -11,7 +11,7 @@ use bydlo_core::{
 use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
-mod key_file;
+pub(crate) mod key_file;
 
 pub const MAX_PROFILES: usize = 2048;
 

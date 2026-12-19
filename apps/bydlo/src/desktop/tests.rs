@@ -254,7 +254,22 @@ fn mock_desktop_session() {
     assert_eq!(ui.get_received(), "—");
     assert_eq!(ui.get_sent(), "—");
     assert_eq!(ui.menu().labels[1], "Отключить");
-    let tg = telegram(&ui, policy, None, RequestLog::default());
+    let rotations = Rc::new(std::cell::Cell::new(0));
+    let observed = rotations.clone();
+    ui.on_telegram_settings(move |rotate, _| {
+        assert!(rotate);
+        observed.set(observed.get() + 1);
+    });
+    ui.invoke_decide_telegram_key(false);
+    assert_eq!(rotations.get(), 0);
+    ui.invoke_decide_telegram_key(true);
+    assert_eq!(rotations.get(), 1);
+    let tg = telegram(
+        &ui,
+        policy,
+        Arc::new(Store::at("unused".into())),
+        RequestLog::default(),
+    );
     ui.invoke_telegram();
     assert!(ui.get_tg() && tg.borrow().is_none());
     let zap = zapret(&ui);

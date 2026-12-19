@@ -1,23 +1,28 @@
-use super::{Desktop, Network, Notice};
+use super::{Desktop, Notice};
 use bydlo_runtime::{
     network::RequestLog,
     safety::SafetyPolicy,
-    tg_ws::{TgWsProxy, domain_source},
+    storage::Store,
+    tg_ws::{self, Telegram, ToolError},
 };
 use slint::ComponentHandle;
-use std::{cell::RefCell, rc::Rc};
-use tokio::{runtime::Runtime, sync::oneshot};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+use tokio::runtime::Runtime;
 
-pub(super) struct Telegram {
-    stop: oneshot::Sender<()>,
-    task: tokio::task::JoinHandle<()>,
-    copy: Box<dyn Fn() -> bool>,
+fn failure(error: ToolError) -> Notice {
+    match error {
+        ToolError::InvalidPort => Notice::TelegramInvalid,
+        ToolError::InUse => Notice::TelegramOccupied,
+        ToolError::Storage => Notice::TelegramStorage,
+        ToolError::Unavailable => Notice::TelegramUnavailable,
+        ToolError::Stopped => Notice::TelegramStopped,
+    }
 }
 
 pub(super) fn telegram(
     ui: &Desktop,
     policy: SafetyPolicy,
-    client: Option<Network>,
+    store: Arc<Store>,
     log: RequestLog,
 ) -> Rc<RefCell<Option<Telegram>>> {
     let tool = Rc::new(RefCell::new(None::<Telegram>));
@@ -25,82 +30,102 @@ pub(super) fn telegram(
     let weak = ui.as_weak();
     ui.on_copy_link(move || {
         if let Some(ui) = weak.upgrade() {
-            ui.set_notice(if state.borrow().as_ref().is_some_and(|t| (t.copy)()) {
+            let copied = state
+                .borrow()
+                .as_ref()
+                .and_then(Telegram::link)
+                .is_some_and(|link| {
+                    arboard::Clipboard::new()
+                        .and_then(|mut c| c.set_text(link.to_owned()))
+                        .is_ok()
+                });
+            ui.set_notice(if copied {
                 Notice::LinkCopied
             } else {
                 Notice::ReadFailed
             });
         }
     });
+    let weak = ui.as_weak();
+    let data = store.clone();
+    ui.on_telegram_settings(move |rotate, value| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_tg() || ui.get_tool_busy() || ui.get_mock() || ui.get_safe() {
+            return;
+        }
+        ui.set_tool_busy(true);
+        ui.set_notice(Notice::None);
+        let store = data.clone();
+        let weak = weak.clone();
+        let value = value.to_string();
+        if slint::spawn_local(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                if rotate {
+                    tg_ws::regenerate(&store, policy).map(|()| None)
+                } else {
+                    tg_ws::save_port(&store, &value).map(Some)
+                }
+            })
+            .await
+            .unwrap_or(Err(ToolError::Storage));
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_tool_busy(false);
+            match result {
+                Ok(Some(port)) => {
+                    ui.set_tg_port(port.to_string().into());
+                    ui.set_tg_draft(ui.get_tg_port());
+                    ui.set_notice(Notice::TelegramSaved);
+                }
+                Ok(None) => ui.set_notice(Notice::TelegramChanged),
+                Err(error) => ui.set_notice(failure(error)),
+            }
+        })
+        .is_err()
+        {
+            ui.set_tool_busy(false);
+            ui.set_notice(Notice::TelegramUnavailable);
+        }
+    });
     let state = tool.clone();
     let weak = ui.as_weak();
     ui.on_telegram(move || {
         let Some(ui) = weak.upgrade() else { return };
+        if ui.get_tool_busy() {
+            return;
+        }
         ui.set_notice(Notice::None);
         if ui.get_mock() {
             ui.set_tg(!ui.get_tg());
             return;
         }
-        if ui.get_tool_busy() {
-            return;
-        }
         ui.set_tool_busy(true);
+        ui.set_tg_client_failed(false);
+        let port = ui.get_tg_port().to_string();
+        let store = store.clone();
         let state = state.clone();
         let weak = weak.clone();
-        let client = client.clone();
         let log = log.clone();
         if slint::spawn_local(async move {
             let current = state.borrow_mut().take();
-            if let Some(t) = current {
-                let _ = t.stop.send(());
-                let result = t.task.await;
-                if let Some(ui) = weak.upgrade() {
-                    ui.set_tg(false);
-                    ui.set_tool_busy(false);
-                    if result.is_err() {
-                        ui.set_notice(Notice::TelegramUnavailable);
-                    }
-                }
-                return;
-            }
-            let result = tokio::spawn(async move {
-                let proxy = TgWsProxy::bind(&policy, 0, TgWsProxy::generate_secret()?).await?;
-                let proxy = match client {
-                    Some(client) => proxy.with_domain_source(domain_source(client)),
-                    None => proxy,
-                };
-                let link = proxy.link()?;
-                Ok::<_, bydlo_runtime::tg_ws::Error>((proxy, link))
-            })
-            .await;
+            let result = match current {
+                Some(t) => t.finish(true).await.map(|()| None),
+                None => tokio::spawn(Telegram::start(store, policy, port, log))
+                    .await
+                    .unwrap_or(Err(ToolError::Unavailable))
+                    .map(Some),
+            };
             let Some(ui) = weak.upgrade() else { return };
             ui.set_tool_busy(false);
-            let Ok(Ok((proxy, link))) = result else {
-                ui.set_notice(Notice::TelegramUnavailable);
-                return;
-            };
-            let (stop, rx) = oneshot::channel();
-            let task = tokio::spawn(async move {
-                let _ = proxy
-                    .serve(
-                        async {
-                            let _ = rx.await;
-                        },
-                        move |host| log.telegram(host),
-                        |_| {},
-                    )
-                    .await;
-            });
-            *state.borrow_mut() = Some(Telegram {
-                stop,
-                task,
-                copy: Box::new(move || {
-                    arboard::Clipboard::new()
-                        .and_then(|mut c| c.set_text(link.expose().to_string()))
-                        .is_ok()
-                }),
-            });
-            ui.set_tg(true);
+            match result {
+                Ok(next) => {
+                    ui.set_tg(next.is_some());
+                    *state.borrow_mut() = next;
+                }
+                Err(error) => {
+                    ui.set_tg(false);
+                    ui.set_notice(failure(error));
+                }
+            }
         })
         .is_err()
         {
@@ -202,20 +227,21 @@ pub(super) fn zapret(ui: &Desktop) -> Box<dyn Fn(&Desktop)> {
 }
 
 pub(super) fn poll(ui: &Desktop, telegram: &RefCell<Option<Telegram>>) {
-    if telegram
-        .borrow()
-        .as_ref()
-        .is_some_and(|t| t.task.is_finished())
-    {
-        telegram.borrow_mut().take();
+    let mut slot = telegram.borrow_mut();
+    if let Some(t) = slot.take_if(|t| t.finished()) {
         ui.set_tg(false);
-        ui.set_notice(Notice::TelegramUnavailable);
+        ui.set_tg_client_failed(false);
+        if let Err(error) = tokio::runtime::Handle::current().block_on(t.finish(false)) {
+            ui.set_notice(failure(error));
+        }
+    } else if let Some(t) = slot.as_ref() {
+        ui.set_tg_client_failed(t.client_failed());
     }
 }
 
 pub(super) fn stop(telegram: &RefCell<Option<Telegram>>, runtime: &Runtime) {
     if let Some(t) = telegram.borrow_mut().take() {
-        let _ = t.stop.send(());
-        let _ = runtime.block_on(t.task);
+        // The window has already closed. Wait for all client tasks before exiting.
+        let _ = runtime.block_on(t.finish(true));
     }
 }

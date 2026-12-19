@@ -12,17 +12,12 @@ use crate::tray::{self, Action, MenuState};
 use bydlo_runtime::{
     components::{Id, Package},
     desktop,
-    network::{Client, Https, Purpose, Request, RequestLog},
+    network::{Client, Purpose, Request, RequestLog},
     safety::{EngineMode, SafetyPolicy},
     storage::{Settings, Store, StoreError},
 };
 use slint::{CloseRequestResponse, ComponentHandle};
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 use tokio::runtime::Runtime;
 use vpn::Vpn;
 
@@ -66,8 +61,6 @@ impl Desktop {
         }
     }
 }
-
-type Network = Arc<Mutex<Client<Https>>>;
 
 fn format_request(ui: &Desktop, request: &Request) -> String {
     let seconds = request
@@ -221,8 +214,7 @@ pub(super) fn run(policy: SafetyPolicy) -> Result<(), Box<dyn std::error::Error>
     let client = Client::online(policy).ok();
     let log = client.as_ref().map(Client::request_log).unwrap_or_default();
     vpn.borrow_mut().log = log.clone();
-    let client = client.map(|c| Arc::new(Mutex::new(c)));
-    let tg = tools::telegram(&ui, policy, client, log.clone());
+    let tg = tools::telegram(&ui, policy, store.clone(), log.clone());
     let mut refresh_journal = journal(ui.get_language(), log);
     let zap = tools::zapret(&ui);
     vpn::bind(&ui, policy, vpn.clone(), store.clone());
