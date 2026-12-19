@@ -181,7 +181,10 @@ async fn safety_precedes_resolution_and_mock_needs_no_install() {
     let mut s = Supervisor::new(policy, Fake::default());
     assert!(matches!(s.start(&c).await, Err(Error::Safety(_))));
     assert_eq!(s.runner.starts, 0);
-    let mut mock = session(policy.with_saved_mock(true));
+    let mut mock = session(SafetyPolicy::from_sources(
+        |k| (k == crate::safety::SAFE_DEV_VAR).then(|| "1".into()),
+        ["--mock"],
+    ));
     mock.start(&c).await.unwrap();
     assert_eq!(*mock.state().borrow(), State::Running);
     mock.stop().await.unwrap();

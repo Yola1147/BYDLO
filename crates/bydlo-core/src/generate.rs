@@ -28,7 +28,7 @@ pub enum Routing<'a> {
     ExceptRussian(&'a [&'a str]),
 }
 impl Routing<'static> {
-    /// Offline suffixes for .ru, .su and .СЂС„. No GeoIP lookup or network access.
+    /// Offline suffixes for .ru, .su and .рф. No GeoIP lookup or network access.
     pub const EXCEPT_RUSSIAN: Self = Self::ExceptRussian(&["ru", "su", "xn--p1ai"]);
 }
 

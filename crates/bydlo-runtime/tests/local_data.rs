@@ -258,7 +258,7 @@ fn authenticated_vault_refuses_tampering_and_missing_keys() {
 
 struct Fake<'a>(&'a Cell<usize>);
 impl Transport for Fake<'_> {
-    fn get(&mut self, url: &Url) -> Result<Vec<u8>, RequestError> {
+    fn get(&mut self, url: &Url, _: usize) -> Result<Vec<u8>, RequestError> {
         assert_eq!(url.fragment(), None);
         self.0.set(self.0.get() + 1);
         Err(RequestError::Failed)
@@ -272,7 +272,7 @@ fn journal_records_attempts_only_after_consent_and_excludes_url_secrets() {
     let url = "https://updates.example.org/secret?token=private#fragment";
     assert!(client.journal().is_empty());
     assert!(matches!(
-        client.request(Trigger::ScheduledSubscription, &settings, url),
+        client.request(Trigger::ScheduledSubscription, &settings, url, 1024),
         Err(RequestError::Disabled)
     ));
     for invalid in [
@@ -281,7 +281,7 @@ fn journal_records_attempts_only_after_consent_and_excludes_url_secrets() {
         "https://user:pass@example.org",
     ] {
         assert!(matches!(
-            client.request(Trigger::User(Purpose::Latency), &settings, invalid),
+            client.request(Trigger::User(Purpose::Latency), &settings, invalid, 1024),
             Err(RequestError::InvalidUrl)
         ));
     }
@@ -294,7 +294,7 @@ fn journal_records_attempts_only_after_consent_and_excludes_url_secrets() {
         Trigger::User(Purpose::UpdateCheck),
     ] {
         assert!(matches!(
-            client.request(trigger, &settings, url),
+            client.request(trigger, &settings, url, 1024),
             Err(RequestError::Failed)
         ));
     }
@@ -329,7 +329,7 @@ fn competing_writer_cannot_replace_state() {
 #[test]
 fn mock_start_has_no_requests_or_real_transport() {
     use bydlo_runtime::{network::MockTransport, safety::SafetyPolicy};
-    let policy = SafetyPolicy::default().with_saved_mock(true);
+    let policy = SafetyPolicy::from_sources(|_| None, ["--mock"]);
     assert!(matches!(
         Client::online(policy),
         Err(RequestError::Disabled)
@@ -399,6 +399,7 @@ fn journal_redacts_embedded_subscription_ids() {
                 Trigger::User(Purpose::Subscription),
                 &Default::default(),
                 &format!("https://sub-{id}-eu.example.org/"),
+                1024,
             )
             .unwrap();
         assert_eq!(client.journal().back().unwrap().host, "[redacted]");
@@ -415,6 +416,7 @@ fn journal_redacts_uuid_hosts_and_bounds_history() {
                 Trigger::User(Purpose::Latency),
                 &settings,
                 &format!("https://host{i}.example.org/"),
+                1024,
             )
             .unwrap();
     }
@@ -423,6 +425,7 @@ fn journal_redacts_uuid_hosts_and_bounds_history() {
             Trigger::User(Purpose::Subscription),
             &settings,
             "https://12345678-1234-4123-8123-123456789abc.example.org/private",
+            1024,
         )
         .unwrap();
     assert_eq!(client.journal().len(), 256);
