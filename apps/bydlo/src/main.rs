@@ -29,6 +29,9 @@ fn main() -> std::process::ExitCode {
     }
     // Check before automatic recovery, user storage and display initialization.
     start_desktop(bydlo_runtime::desktop::is_linux_root(), || {
+        if action.as_deref() == Some("migrate-0.4".as_ref()) {
+            return migrate(args.collect::<Vec<_>>().as_slice());
+        }
         if action.is_none() {
             recover(policy, false);
         }
@@ -40,6 +43,57 @@ fn main() -> std::process::ExitCode {
             }
         }
     })
+}
+
+fn migrate(args: &[std::ffi::OsString]) -> ExitCode {
+    use bydlo_runtime::migration::{self, MigrationError};
+    let confirm = match args {
+        [] => false,
+        [arg] if arg == "--confirm" => true,
+        _ => {
+            eprintln!("bydlo migrate-0.4 [--confirm]");
+            return ExitCode::FAILURE;
+        }
+    };
+    match migration::local(confirm) {
+        Ok(None) => println!(
+            "Найдены данные 0.4. Скопировать профили и язык, если он ещё не выбран?\n\
+             Found 0.4 data. Copy profiles and language if unset?\n\
+             Для подтверждения выполните / To confirm, run: bydlo migrate-0.4 --confirm"
+        ),
+        Ok(Some(report)) => {
+            println!("Перенесено / Migrated: {}", report.migrated);
+            println!("Уже есть / Already present: {}", report.already_present);
+            println!(
+                "Пропущено / Skipped: {}",
+                report.skipped.len() + report.damaged_profiles
+            );
+            if report.retry_possible() {
+                eprintln!(
+                    "Разблокируйте хранилище и повторите команду / Unlock the keyring and retry"
+                );
+                return ExitCode::FAILURE;
+            }
+            println!("Перенос завершён / Migration complete");
+        }
+        Err(MigrationError::AlreadyDone) => println!("Перенос уже выполнен / Already migrated"),
+        Err(error) => {
+            eprintln!(
+                "{}",
+                match error {
+                    MigrationError::NoLegacyData => "Данные 0.4 не найдены / No 0.4 data found",
+                    MigrationError::NewerVersion | MigrationError::Damaged =>
+                        "Проверьте файл profiles.json версии 0.4 / Check the 0.4 profiles.json file",
+                    MigrationError::StateRecovered =>
+                        "Сначала восстановите данные 0.9 / Restore 0.9 data first",
+                    _ =>
+                        "Проверьте файлы и хранилище ключей, затем повторите / Check files and keyring, then retry",
+                }
+            );
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn start_desktop(is_linux_root: bool, start: impl FnOnce() -> ExitCode) -> ExitCode {
