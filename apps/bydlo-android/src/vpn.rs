@@ -21,6 +21,9 @@ use std::{
 /// Wire the connect button to the VPN connection of this process. It may already be running
 /// from an earlier window. Returns the timer that follows it; keep it as long as the window.
 pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Timer {
+    if let Some(index) = vpn::active().and_then(|index| i32::try_from(index).ok()) {
+        ui.set_selected(index);
+    }
     ui.set_received("—".into());
     ui.set_sent("—".into());
     let shown = Rc::new(Cell::new(None));

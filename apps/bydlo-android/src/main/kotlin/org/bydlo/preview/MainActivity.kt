@@ -3,19 +3,21 @@ package org.bydlo.preview
 import android.Manifest
 import android.app.NativeActivity
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.system.Os
 import java.io.InputStream
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class MainActivity : NativeActivity() {
     // Results of document requests, read by Rust through takeTransfer (bydlo-platform,
-    // android/documents.rs). First byte: 1 opened (file follows), 2 saved, 3 save failed,
+    // android/documents.rs). First byte: 1 opened (see opened()), 2 saved, 3 save failed,
     // 4 read failed, 5 cancelled.
     private val results = ConcurrentLinkedQueue<ByteArray>()
     @Volatile private var saving: ByteArray? = null
@@ -44,11 +46,22 @@ class MainActivity : NativeActivity() {
     fun unwrapVaultKey(wrapped: ByteArray): ByteArray = VaultKeystore.unwrap(wrapped)
 
     @Suppress("unused")
-    fun openTransfer(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray {
+    fun openDocument(kind: ByteArray): ByteArray {
+        val request = OPEN + kind[0]
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
-        runOnUiThread { start(pick, OPEN) }
+            .setType(if (request == OPEN + IMAGE) "image/*" else "*/*")
+        runOnUiThread { start(pick, request) }
+        return ByteArray(0)
+    }
+
+    @Suppress("unused")
+    fun readClipboard(@Suppress("UNUSED_PARAMETER") input: ByteArray): ByteArray {
+        runOnUiThread {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text else null
+            results.add(if (text == null) byteArrayOf(4) else opened(CONFIG, false, "", text.toString().toByteArray()))
+        }
         return ByteArray(0)
     }
 
@@ -145,7 +158,12 @@ class MainActivity : NativeActivity() {
         val uri = data?.data
         when (requestCode) {
             CONSENT -> if (resultCode == RESULT_OK) startVpn() else refuseVpn()
-            OPEN -> if (resultCode == RESULT_OK && uri != null) read(uri) else results.add(byteArrayOf(5))
+            OPEN + CONFIG, OPEN + IMAGE, OPEN + TRANSFER ->
+                if (resultCode == RESULT_OK && uri != null) {
+                    read(uri, requestCode - OPEN, false)
+                } else {
+                    results.add(byteArrayOf(5))
+                }
             SAVE -> {
                 val file = saving
                 saving = null
@@ -165,9 +183,11 @@ class MainActivity : NativeActivity() {
         }
     }
 
-    // A .bydlo file opened or shared with BYDLO from another app.
+    // A file, image or text opened or shared with BYDLO from another app.
     private fun received(intent: Intent?) {
-        val uri: Uri? = when (intent?.action) {
+        // Android repeats the intent when the user returns through the list of recent apps.
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uri: Uri? = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -177,19 +197,37 @@ class MainActivity : NativeActivity() {
             }
             else -> null
         }
-        if (uri != null) read(uri)
+        if (uri != null) {
+            // Only another app's provider: a file: URI could point into this app's own data.
+            if (uri.scheme != "content" || uri.authority == TransferProvider.AUTHORITY) return
+            read(uri, if (intent.type?.startsWith("image/") == true) IMAGE else CONFIG, true)
+        } else if (intent.action == Intent.ACTION_SEND) {
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: return
+            results.add(opened(CONFIG, true, "", text.toString().toByteArray()))
+        }
     }
 
-    private fun read(uri: Uri) {
+    private fun read(uri: Uri, kind: Int, shared: Boolean) {
         Thread {
             val bytes = try {
                 contentResolver.openInputStream(uri)?.use { bounded(it) }
             } catch (e: Exception) {
                 null
             }
-            results.add(if (bytes == null) byteArrayOf(4) else byteArrayOf(1) + bytes)
+            results.add(if (bytes == null) byteArrayOf(4) else opened(kind, shared, name(uri), bytes))
         }.start()
     }
+
+    private fun name(uri: Uri): String = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (e: Exception) {
+        null
+    }.orEmpty().replace("\u0000", "")
+
+    private fun opened(kind: Int, shared: Boolean, name: String, content: ByteArray): ByteArray =
+        byteArrayOf(1, kind.toByte(), if (shared) 1 else 0) + name.toByteArray() + 0 + content
 
     // At most LIMIT + 1 bytes: Rust rejects anything longer than LIMIT as too large.
     private fun bounded(input: InputStream): ByteArray {
@@ -204,10 +242,16 @@ class MainActivity : NativeActivity() {
     }
 
     private companion object {
-        const val OPEN = 1
         const val SAVE = 2
         const val CONSENT = 3
         const val NOTIFY = 4
+        // Plus the kind.
+        const val OPEN = 10
+
+        // Kind in documents.rs.
+        const val CONFIG = 0
+        const val IMAGE = 1
+        const val TRANSFER = 2
         const val MIME = "application/octet-stream"
         // IMPORT_BYTES in bydlo-core.
         const val LIMIT = 8 * 1024 * 1024

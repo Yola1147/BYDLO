@@ -6,6 +6,7 @@ pub mod android;
 #[cfg(target_os = "android")]
 pub use android::OsKeyring;
 pub mod autostart;
+pub mod documents;
 #[cfg(not(target_os = "android"))]
 pub mod legacy04;
 #[cfg(not(target_os = "android"))]

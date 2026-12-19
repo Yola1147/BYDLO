@@ -1,7 +1,7 @@
 //! Settings → Transfer: `.bydlo` export and import (ADR-0014). The sheet in `desktop.slint`
 //! collects the password; this module opens the native file dialogs and runs the slow
 //! key derivation off the UI thread.
-use super::{Desktop, Notice, Phase, import::profile_error, vpn::Vpn};
+use super::{Desktop, Notice, Phase, shared::profile_error, vpn::Vpn};
 use bydlo_runtime::{
     storage::Store,
     transfer::{self, Contents, Error, FormatError, Secret},

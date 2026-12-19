@@ -82,7 +82,7 @@ pub fn request_vpn() -> Result<(), KeyringUnavailable> {
 }
 
 /// Call a `byte[] name(byte[])` method of the activity.
-pub(super) fn call(method: &JNIStr, input: &[u8]) -> Result<Vec<u8>, KeyringUnavailable> {
+pub(crate) fn call(method: &JNIStr, input: &[u8]) -> Result<Vec<u8>, KeyringUnavailable> {
     context()?.call(method, input)
 }
 

@@ -13,8 +13,10 @@ use bydlo_core::{
 };
 pub use bydlo_core::{
     profile::Secret,
-    transfer::{Appearance, Contents, Error as FormatError, MIN_PASSWORD, Preview},
+    transfer::{Appearance, Contents, Error as FormatError, MAGIC, MIN_PASSWORD, Preview},
 };
+/// Android: files, images and text through the activity.
+pub use bydlo_platform::documents;
 use bydlo_platform::{KeyStore, OsKeyring};
 use std::{fs::File, io::Read, path::Path};
 use thiserror::Error;
@@ -213,10 +215,6 @@ fn clone_profile(p: &bydlo_core::profile::ImportedProfile) -> bydlo_core::profil
         options: Secret::new(p.options.expose().clone()),
     }
 }
-
-/// Android document provider: open, save and share `.bydlo` files (ADR-0014).
-#[cfg(target_os = "android")]
-pub use bydlo_platform::android::documents;
 
 #[cfg(test)]
 mod tests;
