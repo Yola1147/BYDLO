@@ -38,6 +38,24 @@ class TunnelService : VpnService() {
         Native.managed(value)
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        current = java.lang.ref.WeakReference(this)
+    }
+
+    // A user can change the setting while a manually started VPN is already up.
+    private fun refreshMode() {
+        worker.execute {
+            if (!revoked && tunnel != null && Build.VERSION.SDK_INT >= 29) {
+                val enabled = isAlwaysOn
+                if (managed != enabled) {
+                    reportManaged(enabled)
+                    showConnected()
+                }
+            }
+        }
+    }
+
     @Suppress("unused") // Called by the platform key store before NativeActivity exists.
     fun unwrapVaultKey(wrapped: ByteArray): ByteArray = VaultKeystore.unwrap(wrapped)
 
@@ -63,24 +81,24 @@ class TunnelService : VpnService() {
                 worker.execute {
                     if (revoked) return@execute finish(startId)
                     generation++
-                    val always = if (Build.VERSION.SDK_INT >= 29) isAlwaysOn else systemStart
                     if (systemStart) {
                         if (tunnel != null) {
                             start = startId
-                            reportManaged(always)
+                            reportManaged(Build.VERSION.SDK_INT < 29 || isAlwaysOn)
                             showConnected()
                             return@execute
                         }
                         // Never launch the consent UI from the background. Platform starts
                         // have no app action on older Android versions.
-                        if (!always || !restoreProfile()) return@execute finish(startId)
+                        if (!restoreProfile()) return@execute finish(startId)
                     }
-                    reportManaged(always)
+                    reportManaged(systemStart)
                     connect(startId)
                 }
                 if (systemStart) return START_STICKY
             }
             DISCONNECT -> worker.execute {
+                if (Build.VERSION.SDK_INT >= 29 && tunnel != null) reportManaged(isAlwaysOn)
                 if (!managed) Native.end(Native.USER)
                 finish(startId)
             }
@@ -101,6 +119,7 @@ class TunnelService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (current?.get() === this) current = null
         revoked = true
         timer.removeCallbacksAndMessages(null)
         worker.execute {
@@ -127,7 +146,7 @@ class TunnelService : VpnService() {
         timer.postDelayed({
             worker.execute {
                 if (ticket != generation || revoked || tunnel != null) return@execute
-                if ((Build.VERSION.SDK_INT >= 29 && !isAlwaysOn) || !restoreProfile()) {
+                if (!restoreProfile()) {
                     finish(startId)
                 } else {
                     connect(startId)
@@ -154,11 +173,15 @@ class TunnelService : VpnService() {
             return finish(startId)
         }
         tunnel = tun
-        if (revoked) {
+        // On Android 10/11 isAlwaysOn() only recognizes the owner of an established
+        // interface. Check before starting the engine, never before establish().
+        val always = if (Build.VERSION.SDK_INT >= 29) isAlwaysOn else managed
+        if (revoked || (managed && !always)) {
             Native.end(Native.USER)
             close()
             return finish(startId)
         }
+        reportManaged(always)
         if (!Native.run(tun.fd)) {
             close()
             return retryOrFinish(startId)
@@ -246,6 +269,12 @@ class TunnelService : VpnService() {
     }
 
     companion object {
+        private var current: java.lang.ref.WeakReference<TunnelService>? = null
+
+        fun refreshIfRunning() {
+            current?.get()?.refreshMode()
+        }
+
         const val CONNECT = "org.bydlo.CONNECT"
         private const val DISCONNECT = "org.bydlo.DISCONNECT"
         private const val CHANNEL = "vpn"

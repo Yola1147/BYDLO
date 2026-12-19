@@ -32,6 +32,11 @@ class MainActivity : NativeActivity() {
         if (savedInstanceState == null) received(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!BuildConfig.MOCK) TunnelService.refreshIfRunning()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

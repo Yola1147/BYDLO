@@ -44,9 +44,7 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
     let last = shown.clone();
     let refresh = move |ui: &Desktop| {
         let status = vpn::status();
-        ui.set_system_vpn(
-            managed() && matches!(status, Status::Connecting | Status::Connected { .. }),
-        );
+        ui.set_system_vpn(managed());
         if ui.get_system_vpn()
             && let Some(index) = vpn::active().and_then(|i| i32::try_from(i).ok())
         {
@@ -74,12 +72,12 @@ pub(crate) fn bind(ui: &Desktop, profiles: Rc<RefCell<Profiles>>) -> slint::Time
     let weak = ui.as_weak();
     ui.on_toggle(move || {
         let Some(ui) = weak.upgrade() else { return };
+        if managed() {
+            ui.invoke_vpn_settings();
+            return;
+        }
         if ui.get_phase() != Phase::Idle {
-            if managed() {
-                ui.invoke_vpn_settings();
-            } else {
-                vpn::disconnect();
-            }
+            vpn::disconnect();
             return;
         }
         let Ok(index) = usize::try_from(ui.get_selected()) else {
