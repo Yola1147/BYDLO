@@ -52,6 +52,7 @@ struct Release {
 }
 #[derive(Debug, Deserialize)]
 struct Asset {
+    build: Option<String>,
     url: String,
     size: u64,
     sha256: String,
@@ -203,9 +204,9 @@ impl Package {
             id,
             version,
             license: release.license,
+            built: release.build.is_some() || asset.build.is_some(),
             asset,
             platform,
-            built: release.build.is_some(),
         };
         package.layout()?;
         Ok(package)
@@ -308,6 +309,13 @@ impl Package {
                     ("lists", "lists", ".txt"),
                     ("lua", "lua", ".lua"),
                 ],
+                cabinet: None,
+            },
+            Id::OpenVpn if self.platform == "macos-aarch64" => Layout {
+                prefix: String::new(),
+                executable: "openvpn".into(),
+                files: same(&["openvpn", "LICENSE.txt", "LICENSE-OpenSSL"]),
+                dirs: Vec::new(),
                 cabinet: None,
             },
             Id::OpenVpn => {

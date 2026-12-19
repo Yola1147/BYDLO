@@ -64,10 +64,10 @@ with dest.open('wb') as output:
                 info.mode = 0o755 if name == 'openvpn' else 0o644
                 with open(name, 'rb') as f:
                     tar.addfile(info, f)
-pin = json.loads(pathlib.Path(sys.argv[2]).read_text())['openvpn']['assets'].get('macos-aarch64')
+pin = json.loads(pathlib.Path(sys.argv[2]).read_text())['openvpn']['assets']['macos-aarch64']
 digest = hashlib.sha256(dest.read_bytes()).hexdigest()
 print(dest.name, dest.stat().st_size, digest)
-if pin and (pin['sha256'] != digest or pin['size'] != dest.stat().st_size):
+if pin['sha256'] != digest or pin['size'] != dest.stat().st_size:
     sys.exit('OpenVPN package differs from the lock file')
 PY
 cp ssl.tar.gz "$out/openssl-source.tar.gz"

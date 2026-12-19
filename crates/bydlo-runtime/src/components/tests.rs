@@ -325,6 +325,10 @@ fn tool_catalog_matches_supported_platforms() {
     for os in ["linux", "windows", "macos"] {
         for arch in ["x86_64", "aarch64"] {
             let p = Package::for_target(Id::OpenVpn, format!("{os}-{arch}"));
+            if os == "macos" && arch == "aarch64" {
+                assert_eq!(p.unwrap().filename(), "openvpn-macos-aarch64.tar.gz");
+                continue;
+            }
             assert_eq!(p.is_ok(), os == "windows", "{os}-{arch}");
             if let Ok(p) = p {
                 assert!(
@@ -517,7 +521,28 @@ fn helper_wire_names_match_catalog_identifiers() {
 }
 
 #[test]
-fn only_amneziawg_is_built_by_the_release_workflow() {
+fn mac_openvpn_extracts_only_the_binary_and_licenses() {
+    let bytes = tar_gz(&[
+        ("openvpn", "engine"),
+        ("LICENSE.txt", "vpn"),
+        ("LICENSE-OpenSSL", "ssl"),
+        ("up.sh", "bad"),
+    ]);
+    let p = package(Id::OpenVpn, "macos-aarch64", &bytes);
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        p.install(dir.path(), b"wrong"),
+        Err(Error::Integrity)
+    ));
+    let binary = p.install(dir.path(), &bytes).unwrap();
+    let root = binary.path().parent().unwrap();
+    assert_eq!(fs::read(binary.path()).unwrap(), b"engine");
+    assert_eq!(fs::read(root.join("LICENSE-OpenSSL")).unwrap(), b"ssl");
+    assert!(!root.join("up.sh").exists());
+}
+
+#[test]
+fn built_assets_are_platform_specific() {
     for id in [
         Id::SingBox,
         Id::Xray,
@@ -526,9 +551,13 @@ fn only_amneziawg_is_built_by_the_release_workflow() {
         Id::AmneziaWg,
         Id::OpenVpn,
     ] {
-        for platform in ["windows-x86_64", "linux-x86_64"] {
+        for platform in ["windows-x86_64", "linux-x86_64", "macos-aarch64"] {
             if let Ok(p) = Package::for_target(id, platform.into()) {
-                assert_eq!(p.is_built(), id == Id::AmneziaWg, "{id:?} {platform}");
+                assert_eq!(
+                    p.is_built(),
+                    id == Id::AmneziaWg || (id == Id::OpenVpn && platform == "macos-aarch64"),
+                    "{id:?} {platform}"
+                );
             }
         }
     }

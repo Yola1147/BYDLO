@@ -72,6 +72,11 @@ payload="$work/expanded/app.pkg/Payload"
 codesign --verify --strict "$payload/Applications/BYDLO.app"
 cmp "$work/archive/components/components.lock.json" \
     "$payload/Library/Application Support/BYDLO/components/components.lock.json"
+if [[ "$name" == *-aarch64 ]]; then
+    for file in components/openvpn-macos-aarch64.tar.gz sources/{openvpn,openssl}-source.tar.gz licenses/{openvpn,openssl}.txt; do
+        cmp "$work/archive/$file" "$payload/Library/Application Support/BYDLO/$file"
+    done
+fi
 test -x "$payload/Library/Application Support/BYDLO/bydlo-helper"
 test -x "$work/expanded/service.pkg/Scripts/postinstall"
 ls -l "$output/$name.pkg"

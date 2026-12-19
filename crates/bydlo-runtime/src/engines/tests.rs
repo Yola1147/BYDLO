@@ -584,7 +584,11 @@ async fn openvpn_profiles_go_to_the_helper_as_validated_canonical_text() {
     let c = request(&p, tmp.path());
     let mut s = Supervisor::new(SafetyPolicy::default(), Fake::default());
     let result = s.start(&c).await;
-    if cfg!(any(windows, target_os = "linux")) {
+    if cfg!(any(
+        windows,
+        target_os = "linux",
+        all(target_os = "macos", target_arch = "aarch64")
+    )) {
         result.unwrap();
         assert_eq!(s.runner.tun, Some(bydlo_ipc::TunEngine::OpenVpn));
         assert_eq!(s.runner.starts, 0);

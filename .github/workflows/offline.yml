@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         # The Linux image sets the oldest supported glibc (2.39: Ubuntu 24.04, Debian 13).
-        os: [windows-latest, ubuntu-24.04, macos-latest]
+        os: [windows-latest, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +68,11 @@ jobs:
         with:
           name: amneziawg-go
           path: .tmp/inputs
+      - name: Build pinned OpenVPN and OpenSSL for Apple Silicon
+        if: runner.os == 'macOS'
+        run: |
+          source scripts/env.sh
+          bash components/openvpn/build.sh
       - name: Build the platform archive from pinned inputs
         run: |
           source scripts/env.sh

@@ -121,10 +121,30 @@ mod darwin;
 pub(super) use darwin::Darwin;
 
 use std::net::IpAddr;
+#[derive(Debug)]
 struct Net {
     routes: Vec<(IpAddr, u8)>,
     dns: Vec<IpAddr>,
     exclude: Vec<IpAddr>,
+}
+
+fn openvpn_net(plan: &bydlo_helper::openvpn::Plan, link: &str) -> io::Result<Net> {
+    let bad = io::ErrorKind::InvalidData;
+    let valid = |ip: IpAddr| !ip.is_unspecified() && !ip.is_multicast() && !ip.is_loopback();
+    let peer = plan.peer.filter(|ip| valid(*ip)).ok_or(bad)?;
+    if plan.device.as_deref() != Some(link)
+        || plan.addresses.is_empty()
+        || plan.addresses.iter().any(|a| !valid(a.ip))
+        || plan.dns.iter().any(|ip| !valid(*ip))
+        || !matches!(plan.mtu, Some(576..=65535))
+    {
+        return Err(bad.into());
+    }
+    Ok(Net {
+        routes: plan.routes.iter().map(|p| (p.ip, p.bits)).collect(),
+        dns: plan.dns.clone(),
+        exclude: vec![peer],
+    })
 }
 
 // Never replace an existing default. Split prefixes around pinned peer addresses,
@@ -189,6 +209,45 @@ pub(super) mod tests {
         fail: usize,
         dead: Rc<Cell<bool>>,
     }
+    const PROFILE: &str = "client\ndev tun\nremote vpn.example.org 1194\n\
+        <ca>\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n</ca>\n\
+        <cert>\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n</cert>\n\
+        <key>\n-----BEGIN PRIVATE KEY-----\nZmFrZS1wcml2YXRlLWtleQ==\n-----END PRIVATE KEY-----\n</key>\n\
+        <auth-user-pass>\nalice\ntest-private\n</auth-user-pass>\n";
+    const UP: &str = ">UPDOWN:UP\n>UPDOWN:ENV,dev=utun7\n>UPDOWN:ENV,tun_mtu=1400\n\
+        >UPDOWN:ENV,ifconfig_local=10.8.0.2\n>UPDOWN:ENV,ifconfig_ipv6_local=fd00::2\n\
+        >UPDOWN:ENV,route_network_1=10.42.0.0\n>UPDOWN:ENV,route_netmask_1=255.255.0.0\n\
+        >UPDOWN:ENV,foreign_option_1=dhcp-option DNS 10.8.0.1\n>UPDOWN:ENV,END\n\
+        >STATE:1,CONNECTED,SUCCESS,10.8.0.2,192.0.2.1,1194\n";
+
+    fn transcript(text: &str, full: bool) -> io::Result<Net> {
+        let plan = bydlo_helper::openvpn::management(&mut text.as_bytes(), full)?;
+        openvpn_net(&plan, "utun7")
+    }
+
+    #[test]
+    fn openvpn_requires_owned_link_and_peer_and_respects_split_routes() {
+        let net = transcript(UP, true).unwrap();
+        assert_eq!(net.dns, [IpAddr::from([10, 8, 0, 1])]);
+        assert_eq!(net.exclude, [IpAddr::from([192, 0, 2, 1])]);
+        assert!(net.routes.contains(&(IpAddr::from([0u16; 8]), 0)));
+        assert_eq!(
+            transcript(UP, false).unwrap().prefixes().unwrap(),
+            [(IpAddr::from([10, 42, 0, 0]), 16)]
+        );
+        for bad in [
+            UP.replace("utun7", "en0"),
+            UP.replace("192.0.2.1", ""),
+            UP.replace("1400", "0"),
+            UP.replace("ENV,END", "ENV,other=x"),
+            format!(">PASSWORD:test-private\n{UP}"),
+        ] {
+            let err = transcript(&bad, true).unwrap_err();
+            assert!(!err.to_string().contains("test-private"));
+        }
+        assert!(bydlo_helper::openvpn::validate(&format!("{PROFILE}up /tmp/script\n")).is_err());
+    }
+
     impl Driver for FakeDriver {
         fn prepare(&self, engine: TunEngine, _: &str, c: &Config) -> Result<Device, Refusal> {
             Ok(Device {
@@ -197,12 +256,20 @@ pub(super) mod tests {
                 link: "utun7".into(),
                 uplink: "en0".into(),
                 up: true,
-                input: RefCell::new(Some(Secret::new(c.0.clone()))),
+                input: RefCell::new(Some(if engine == TunEngine::OpenVpn {
+                    bydlo_helper::openvpn::validate(&c.0)?
+                } else {
+                    Secret::new(c.0.clone())
+                })),
             })
         }
-        fn start(&mut self, _: &Device, input: Secret<String>) -> io::Result<()> {
-            assert_eq!(input.expose(), "test-private");
+        fn start(&mut self, device: &Device, input: Secret<String>) -> io::Result<()> {
+            assert!(input.expose().contains("test-private"));
+            // Spawn, configure the interface, install routes, publish DNS.
             for i in 1..=4 {
+                if device.engine == TunEngine::OpenVpn && i == 2 {
+                    transcript(UP, true)?.prefixes()?;
+                }
                 self.stage.set(i);
                 if self.fail == i {
                     return Err(io::ErrorKind::Interrupted.into());
@@ -242,7 +309,12 @@ pub(super) mod tests {
     }
     #[test]
     fn rollback_including_partial_start_and_dead_child() {
-        for engine in [TunEngine::SingBox, TunEngine::Xray, TunEngine::AmneziaWg] {
+        for engine in [
+            TunEngine::SingBox,
+            TunEngine::Xray,
+            TunEngine::AmneziaWg,
+            TunEngine::OpenVpn,
+        ] {
             for fail in 0..=4 {
                 let dir = tempfile::tempdir().unwrap();
                 let driver = FakeDriver {
@@ -251,7 +323,12 @@ pub(super) mod tests {
                 };
                 let mut n =
                     Network::open(dir.path(), Mac(NoProxy, driver.clone()), policy()).unwrap();
-                let result = n.start_tun(engine, "test", &Config("test-private".into()));
+                let text = if engine == TunEngine::OpenVpn {
+                    PROFILE
+                } else {
+                    "test-private"
+                };
+                let result = n.start_tun(engine, "test", &Config(text.into()));
                 if fail == 0 {
                     result.unwrap();
                     assert!(n.alive());
@@ -262,6 +339,7 @@ pub(super) mod tests {
                 } else {
                     assert!(result.is_err());
                 }
+                assert_eq!(driver.stage.get(), 0);
                 n.restore_network().unwrap();
                 assert_eq!(driver.stage.get(), 0);
             }
@@ -273,16 +351,20 @@ pub(super) mod tests {
         let d = FakeDriver::default();
         let host = Mac(NoProxy, d.clone());
         let plan = host
-            .plan(TunEngine::Xray, "test", &Config("test-private".into()))
+            .plan(TunEngine::OpenVpn, "test", &Config(PROFILE.into()))
             .unwrap();
         let mut lease = Lease::open(dir.path(), host).unwrap();
         lease.apply(plan).unwrap();
         drop(lease);
-        assert!(
-            !std::fs::read_to_string(dir.path().join("rollback.json"))
-                .unwrap()
-                .contains("test-private")
-        );
+        let journal = std::fs::read_to_string(dir.path().join("rollback.json")).unwrap();
+        for secret in [
+            "test-private",
+            "alice",
+            "ZmFrZS1wcml2YXRlLWtleQ==",
+            "vpn.example.org",
+        ] {
+            assert!(!journal.contains(secret));
+        }
         let _network = Network::open(dir.path(), Mac(NoProxy, d.clone()), policy()).unwrap();
         assert_eq!(d.stage.get(), 0);
     }

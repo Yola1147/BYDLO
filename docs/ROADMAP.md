@@ -42,7 +42,7 @@
    режим «Всё устройство» (#725); Windows: маршруты и DNS для Xray (#728).
 8. **AmneziaWG и OpenVPN**: upstream `amneziawg-go`, OpenVPN 2.7 (DCO на Windows), безопасное подмножество
    директив `.ovpn`. На всех платформах, где это возможно ([ADR-0015](adr/0015-all-engines-everywhere.md), #724):
-   Linux (#703), macOS (#726, #727), Android (#729).
+   Linux (#703), macOS (#726, #727, #750), Android (#729).
 9. **Инструменты**: Zapret (Windows, Linux), TgWsProxy (порт на Rust — [ADR-0009](adr/0009-tg-ws-proxy.md), #565).
 10. **Интерфейс**: вкладки VPN, Инструменты, Настройки; темы; трей; русский и английский.
 11. **Платформы**: пути, keyring, системный прокси, автозапуск для Windows, Linux и macOS.
