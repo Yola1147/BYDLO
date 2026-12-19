@@ -4,7 +4,26 @@ plugins {
 
 val targets = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
 val ndkRevision = "28.2.13676358"
-val libraries = layout.buildDirectory.dir("generated/jniLibs").get().asFile
+// "debug" serves the debug and device variants with both architectures, "release" only arm64.
+fun libraries(profile: String) = layout.buildDirectory.dir("generated/jniLibs/$profile").get().asFile
+
+// Set from the release tag, as for the desktop app (bydlo-core, VERSION).
+val release = System.getenv("BYDLO_RELEASE_VERSION")
+val version = release ?: "0.9.0-dev"
+
+// 0.9.0-beta.1 is 90001 and 0.9.0 is 90099, so a stable version always updates its betas.
+fun versionCode(version: String): Int {
+    val parts = Regex("""(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?""").matchEntire(version)
+        ?: throw GradleException("Unexpected version: $version")
+    val (major, minor, patch, beta) = parts.destructured
+    val build = if (beta.isEmpty()) 99 else beta.toInt()
+    if (beta.isNotEmpty() && build !in 1..98) throw GradleException("Beta out of range: $version")
+    return major.toInt() * 1_000_000 + minor.toInt() * 10_000 + patch.toInt() * 100 + build
+}
+
+// The maintainer's key comes only from the environment. Without it the release APK stays
+// unsigned; it never falls back to the debug key.
+val keystore = System.getenv("BYDLO_ANDROID_KEYSTORE").orEmpty()
 
 android {
     namespace = "org.bydlo.preview"
@@ -14,11 +33,22 @@ android {
         applicationId = "org.bydlo.preview"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.9.0-dev"
+        versionCode = if (release == null) 1 else versionCode(version)
+        versionName = version
         ndk { abiFilters += targets.keys }
     }
     buildFeatures { buildConfig = true }
+    signingConfigs {
+        if (keystore.isNotEmpty()) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("BYDLO_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BYDLO_ANDROID_KEY_ALIAS")
+                // PKCS12 has one password for the store and the key.
+                keyPassword = System.getenv("BYDLO_ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         // Mock Mode and the safety lock, without the INTERNET permission.
         debug {
@@ -32,13 +62,23 @@ android {
             buildConfigField("boolean", "MOCK", "false")
             manifestPlaceholders["label"] = "BYDLO · TEST"
         }
+        release {
+            buildConfigField("boolean", "MOCK", "false")
+            manifestPlaceholders["label"] = "BYDLO"
+            // Little Kotlin, and Rust finds its methods by name: shrinking only adds risk.
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
-    sourceSets["main"].jniLibs.directories.add(libraries.absolutePath)
+    for (variant in listOf("debug", "device")) {
+        sourceSets[variant].jniLibs.directories.add(libraries("debug").absolutePath)
+    }
+    sourceSets["release"].jniLibs.directories.add(libraries("release").absolutePath)
 }
 
-// No production configuration and signing yet (#676).
-androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
-    it.enable = false
+// The test variants install next to the release under their own name.
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    it.applicationId.set("org.bydlo.android")
 }
 
 val workspace = rootDir.resolve("../..").canonicalFile
@@ -54,8 +94,8 @@ val host = when {
 // Output of components/android-engines/build.py. The preview also builds without it.
 val engines = providers.environmentVariable("BYDLO_ANDROID_ENGINES").map { workspace.resolve(it) }
 
-val nativeBuilds = targets.map { (abi, target) ->
-    tasks.register<Exec>("buildRust" + abi.replace("-", "_")) {
+fun buildRust(profile: String, abi: String, target: String) =
+    tasks.register<Exec>("buildRust_${profile}_" + abi.replace("-", "_")) {
         workingDir(workspace)
         val ndk = sdk.get().asFile.resolve("ndk/$ndkRevision")
         val bin = ndk.resolve("toolchains/llvm/prebuilt/$host/bin")
@@ -72,20 +112,31 @@ val nativeBuilds = targets.map { (abi, target) ->
         environment("CC_" + target.replace("-", "_"), clang.absolutePath)
         environment("CFLAGS_" + target.replace("-", "_"), "--target=${target}26")
         environment("AR_" + target.replace("-", "_"), bin.resolve("llvm-ar").absolutePath)
-        commandLine("cargo", "build", "--locked", "--target", target, "-p", "bydlo-android")
+        val mode = if (profile == "release") listOf("--release") else emptyList()
+        commandLine(listOf("cargo", "build", "--locked", "--target", target, "-p", "bydlo-android") + mode)
     }
-}
 
-val stageLibraries = tasks.register<Sync>("stageLibraries") {
-    dependsOn(nativeBuilds)
-    into(libraries)
-    targets.forEach { (abi, target) ->
-        from(cargoOutput.resolve("$target/debug/libbydlo_android.so")) { into(abi) }
-    }
-    if (engines.isPresent) {
-        targets.keys.forEach { abi ->
-            from(engines.get().resolve("$abi/libbydlo-engines.so")) { into(abi) }
+fun stageLibraries(profile: String, targets: Map<String, String>) =
+    tasks.register<Sync>("stageLibraries_$profile") {
+        dependsOn(targets.map { (abi, target) -> buildRust(profile, abi, target) })
+        into(libraries(profile))
+        targets.forEach { (abi, target) ->
+            from(cargoOutput.resolve("$target/$profile/libbydlo_android.so")) { into(abi) }
+            if (engines.isPresent) {
+                from(engines.get().resolve("$abi/libbydlo-engines.so")) { into(abi) }
+            }
         }
     }
+
+val debugLibraries = stageLibraries("debug", targets)
+val releaseLibraries = stageLibraries("release", targets.filterKeys { it == "arm64-v8a" })
+releaseLibraries.configure {
+    val complete = engines.isPresent
+    doFirst { if (!complete) throw GradleException("The release needs BYDLO_ANDROID_ENGINES") }
 }
-tasks.named("preBuild") { dependsOn(stageLibraries) }
+tasks.configureEach {
+    when (name) {
+        "preDebugBuild", "preDeviceBuild" -> dependsOn(debugLibraries)
+        "preReleaseBuild" -> dependsOn(releaseLibraries)
+    }
+}

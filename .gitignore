@@ -19,3 +19,8 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Signing keys never enter the repository
+*.p12
+*.jks
+*.keystore

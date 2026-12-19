@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application android:label="${label}" android:allowBackup="false"
+    <application android:label="${label}" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <!-- singleTask: a .bydlo file opened from another app reaches the running window. -->
         <activity android:name=".MainActivity" android:exported="true"
@@ -38,7 +38,7 @@
                 android:value="false" />
         </service>
         <provider android:name=".TransferProvider"
-            android:authorities="org.bydlo.preview.transfer"
+            android:authorities="${applicationId}.transfer"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>
