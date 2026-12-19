@@ -1,7 +1,8 @@
-use super::{Desktop, Notice, Phase, generated::ProfileRow, vpn::Vpn};
+use super::{Desktop, Notice, Phase, shared::profile_error, vpn::Vpn};
 use bydlo_runtime::{
     IMPORT_BYTES,
-    desktop::{self, ProfileError, Profiles, openvpn},
+    desktop::{self, Profiles, openvpn},
+    import::{self, Parsed},
     storage::Store,
 };
 use slint::ComponentHandle;
@@ -72,18 +73,6 @@ impl Desktop {
             self.set_notice(notice);
         }
     }
-
-    pub(super) fn show_profiles(&self, profiles: &Profiles, index: usize) {
-        let rows = profiles
-            .labels()
-            .map(|(name, protocol)| ProfileRow {
-                name: name.into(),
-                protocol: protocol.into(),
-            })
-            .collect::<Vec<_>>();
-        self.set_profiles(Rc::new(slint::VecModel::from(rows)).into());
-        self.set_selected(index as i32);
-    }
 }
 
 pub(super) enum Import {
@@ -141,36 +130,22 @@ impl Import {
             }
             other => return Ok(Step::Import(other)),
         };
-        let config = text.trim_start_matches('\u{feff}');
-        if config.lines().any(|line| {
-            line.split('#')
-                .next()
-                .is_some_and(|s| s.trim() == "[Interface]")
-        }) {
-            return desktop::amneziawg_import(config, name)
-                .map(|data| Step::Import(Self::Ready(data)))
-                .map_err(|_| Notice::AwgRejected);
+        match import::parse_text(&text, name) {
+            Ok(Parsed::Ready(data)) => Ok(Step::Import(Self::Ready(data))),
+            Ok(Parsed::Login(config, name)) => Ok(Step::Login((config, name))),
+            Err(import::Error::Links) => Err(Notice::InvalidSubscription),
+            Err(import::Error::AmneziaWg) => Err(Notice::AwgRejected),
+            Err(import::Error::OpenVpn) => Err(Notice::OpenvpnRejected),
         }
-        if !desktop::is_openvpn(config) {
-            return Ok(Step::Import(Self::Clipboard(text)));
-        }
-        let config = openvpn::parse(config).map_err(|_| Notice::OpenvpnRejected)?;
-        if config.needs_credentials() {
-            return Ok(Step::Login((Box::new(config), name)));
-        }
-        desktop::openvpn_import(config, name)
-            .map(|data| Step::Import(Self::Ready(data)))
-            .map_err(|_| Notice::OpenvpnRejected)
     }
 
     fn parse(self) -> Result<desktop::Subscription, Notice> {
         match self.resolve()? {
             Step::Login(_) => Err(Notice::InvalidLogin),
             Step::Import(Self::Ready(data)) => Ok(data),
-            Step::Import(Self::Clipboard(text)) => {
-                desktop::parse_subscription(&text).map_err(|_| Notice::InvalidSubscription)
-            }
-            Step::Import(Self::File(path, qr)) => {
+            // `resolve` leaves only QR images here.
+            Step::Import(Self::Clipboard(_)) => Err(Notice::InvalidSubscription),
+            Step::Import(Self::File(path, _)) => {
                 let mut bytes = Vec::new();
                 std::fs::File::open(path)
                     .and_then(|f| f.take(IMPORT_BYTES as u64 + 1).read_to_end(&mut bytes))
@@ -178,14 +153,7 @@ impl Import {
                 if bytes.len() > IMPORT_BYTES {
                     return Err(Notice::ReadFailed);
                 }
-                if qr {
-                    desktop::parse_qr_image(&bytes).map_err(|_| Notice::InvalidQr)
-                } else {
-                    desktop::parse_subscription(
-                        std::str::from_utf8(&bytes).map_err(|_| Notice::InvalidSubscription)?,
-                    )
-                    .map_err(|_| Notice::InvalidSubscription)
-                }
+                desktop::parse_qr_image(&bytes).map_err(|_| Notice::InvalidQr)
             }
         }
     }
@@ -199,24 +167,14 @@ pub(super) struct ProfileUpdate {
 
 impl ProfileUpdate {
     pub(super) fn prepare(
-        mut profiles: Profiles,
+        profiles: Profiles,
         store: Option<&Store>,
         source: Import,
         active: Option<usize>,
     ) -> Result<Self, Notice> {
         let data = source.parse()?;
-        let skipped = !data.skipped.is_empty();
-        let count = data.profiles.len();
-        let first = if let Some(store) = store {
-            let (saved, index) = profiles
-                .import(store, data, active)
-                .map_err(profile_error)?;
-            profiles = saved;
-            index
-        } else {
-            profiles.append(data).map_err(profile_error)?
-        };
-        let notice = if skipped || profiles.labels().len() - first < count {
+        let added = import::add(profiles, store, data, active).map_err(profile_error)?;
+        let notice = if added.skipped {
             Notice::EntriesSkipped
         } else if active.is_some() {
             Notice::ProfilesAdded
@@ -224,21 +182,10 @@ impl ProfileUpdate {
             Notice::None
         };
         Ok(Self {
-            profiles,
-            index: active.unwrap_or(first),
+            profiles: added.profiles,
+            index: added.index,
             notice,
         })
-    }
-}
-
-pub(super) fn profile_error(error: ProfileError) -> Notice {
-    match error {
-        ProfileError::Limit => Notice::ProfileLimit,
-        ProfileError::Duplicate => Notice::DuplicateProfiles,
-        ProfileError::Changed => Notice::ProfilesChanged,
-        ProfileError::Vault(_) => Notice::VaultLocked,
-        ProfileError::Recovery => Notice::ProfileRecoveryRequired,
-        ProfileError::Store(_) => Notice::ProfileStorageFailed,
     }
 }
 

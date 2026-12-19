@@ -259,3 +259,64 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn sing_box_endpoint_follows_the_directives_and_refuses_the_rest() {
+    let config = parse(&format!(
+        "{}keepalive 10 60\nreneg-sec 0\nverify-x509-name server name\nmssfix 1400 mtu\n\
+         route 10.1.0.0 255.255.0.0\nroute-ipv6 fd00::/8\ncomp-lzo\nkey-direction 1\n",
+        base()
+    ))
+    .unwrap();
+    let out = config.sing_box_endpoint("proxy").unwrap();
+    assert_eq!(out["servers"][0]["network"], "udp");
+    assert_eq!(out["servers"][1]["network"], "tcp");
+    assert_eq!(out["servers"][1]["server_port"], 443);
+    assert_eq!(
+        (&out["ping_interval"], &out["ping_restart"]),
+        (&"10s".into(), &"60s".into())
+    );
+    assert_eq!(out["renegotiate_disabled"], true);
+    assert_eq!(
+        (&out["mss_fix"], &out["mss_fix_mode"]),
+        (&1400.into(), &"mtu".into())
+    );
+    assert_eq!(
+        out["routes"],
+        serde_json::json!(["10.1.0.0/16", "fd00::/8"])
+    );
+    assert_eq!(out["data_ciphers_fallback"], "AES-256-GCM");
+    assert_eq!(out["allow_compression"], "asym");
+    let tls = &out["tls"];
+    assert_eq!(tls["remote_certificate_tls"], "server");
+    assert_eq!(
+        (&tls["server_name"], &tls["server_name_type"]),
+        (&"server".into(), &"name".into())
+    );
+    assert_eq!(tls["control_wrap"]["type"], "tls_crypt");
+    assert!(tls["control_wrap"].get("direction").is_none());
+    assert!(tls["client_key"].as_str().unwrap().contains("PRIVATE KEY"));
+
+    for line in [
+        "route-nopull",
+        "redirect-gateway def1 block-local",
+        "route 10.0.0.0 255.0.0.0 net_gateway",
+        "route 10.0.0.0 255.0.255.0",
+        "tls-ciphersuites TLS_AES_256_GCM_SHA384",
+    ] {
+        let config = parse(&format!("{}{line}\n", base())).unwrap();
+        assert!(config.sing_box_endpoint("proxy").is_err(), "{line}");
+    }
+    let login = parse(&format!(
+        "client\ndev tun\nremote a.example 1\nauth-user-pass\n{CA}"
+    ))
+    .unwrap();
+    assert!(login.sing_box_endpoint("proxy").is_err());
+    let plain = parse(&format!(
+        "client\ndev tun\nremote a.example 1\n{CA}{CERT}{KEY}"
+    ))
+    .unwrap();
+    let out = plain.sing_box_endpoint("proxy").unwrap();
+    assert_eq!(out["tls"]["remote_certificate_tls"], "none");
+    assert!(out["tls"].get("control_wrap").is_none());
+}

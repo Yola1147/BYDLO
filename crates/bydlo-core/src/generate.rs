@@ -9,7 +9,8 @@ use crate::{
 pub use amneziawg::{Device as AmneziaWg, Prefix, amneziawg, amneziawg_conf};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 pub use device::{
-    ANDROID_VPN, DEVICE_DNS, android_tun, linux_tun, mac_tun, windows_tun, windows_xray,
+    ANDROID_VPN, DEVICE_DNS, android_openvpn, android_tun, linux_tun, mac_tun, windows_tun,
+    windows_xray,
 };
 use serde_json::{Value, json};
 use std::num::NonZeroU16;

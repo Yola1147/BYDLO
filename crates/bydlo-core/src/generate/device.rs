@@ -132,11 +132,46 @@ route :: 0
 /// keeps the app itself outside the VPN, so the engine looks up the proxy server directly.
 pub fn android_tun(input: &str) -> Result<Secret<String>> {
     let mut doc = rebuild(Engine::SingBox, input)?;
+    bind_android(&mut doc);
+    Ok(Secret::new(doc.to_string()))
+}
+
+fn bind_android(doc: &mut Value) {
     let tun = &mut doc["inbounds"][0];
     tun["mtu"] = json!(1500);
     tun["dns_mode"] = json!("disabled");
     // Same tag, so `default_domain_resolver` keeps pointing at it.
     doc["dns"]["servers"] = json!([{"type":"udp","tag":"local","server":DEVICE_DNS.to_string()}]);
+}
+
+/// Android device document with the OpenVPN client of sing-box (ADR-0015). All traffic goes
+/// to the tunnel, as with every other profile. Private networks stay direct unless the server
+/// or the file routes them.
+pub fn android_openvpn(input: &ImportedProfile, routing: Routing<'_>) -> Result<Secret<String>> {
+    let Credentials::OpenVpn(text) = &input.credentials else {
+        return Err(Error::Credentials);
+    };
+    let config = crate::openvpn::parse(text.expose()).map_err(|_| Error::Credentials)?;
+    let endpoint = config
+        .sing_box_endpoint("proxy")
+        .map_err(|_| Error::Option)?;
+    let mut doc = base(Engine::SingBox, Mode::Tun, routing)?;
+    bind_android(&mut doc);
+    doc["endpoints"] = json!([endpoint]);
+    // Names inside the VPN use the resolvers that the server sends for its own domains. Other
+    // names go through the tunnel too, so they do not depend on what the server sends.
+    let resolver = config.dns().unwrap_or(DEVICE_DNS.into()).to_string();
+    let servers = doc["dns"]["servers"].as_array_mut().ok_or(Error::Schema)?;
+    servers.push(json!({"type":"udp","tag":"remote","server":resolver,"detour":"proxy"}));
+    servers.push(json!({"type":"openvpn","tag":"vpn","endpoint":"proxy"}));
+    doc["dns"]["rules"] = json!([{"preferred_by":["vpn"],"action":"route","server":"vpn"}]);
+    doc["dns"]["final"] = json!("remote");
+    let rules = doc["route"]["rules"].as_array_mut().ok_or(Error::Schema)?;
+    rules.insert(0, json!({"port":53,"action":"hijack-dns"}));
+    rules.insert(
+        1,
+        json!({"ip_cidr":LOCAL,"preferred_by":["proxy"],"action":"route","outbound":"proxy"}),
+    );
     Ok(Secret::new(doc.to_string()))
 }
 
@@ -408,6 +443,48 @@ mod tests {
         }
         let xray = sample(Engine::Xray, "https://u:p@example.org:443", Routing::All);
         assert!(android_tun(xray.expose()).is_err());
+    }
+
+    #[test]
+    fn android_openvpn_routes_the_device_and_keeps_private_networks_of_the_server() {
+        let text = "client\ndev tun\nremote vpn.example.org 1194\ndhcp-option DNS 10.8.0.1\n\
+                    <ca>\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n</ca>\n\
+                    <auth-user-pass>\nuser\nfake-secret\n</auth-user-pass>\n";
+        let import = |text: &str| {
+            let config = crate::openvpn::parse(text).unwrap();
+            config.into_profile(None).unwrap()
+        };
+        let profile = import(text);
+        for (routing, rules) in [(Routing::All, 3), (Routing::EXCEPT_RUSSIAN, 5)] {
+            let doc = android_openvpn(&profile, routing).unwrap();
+            let doc: Value = serde_json::from_str(doc.expose()).unwrap();
+            assert_eq!(doc["endpoints"][0]["tag"], "proxy");
+            assert_eq!(doc["endpoints"][0]["password"], "fake-secret");
+            assert_eq!(doc["outbounds"].as_array().unwrap().len(), 1);
+            assert_eq!(doc["route"]["final"], "proxy");
+            let found = doc["route"]["rules"].as_array().unwrap();
+            assert_eq!(found.len(), rules);
+            assert_eq!(found[0]["action"], "hijack-dns");
+            assert_eq!(found[1]["outbound"], "proxy");
+            assert_eq!(found[2]["outbound"], "direct");
+            assert_eq!(doc["inbounds"][0]["mtu"], 1500);
+            let dns = &doc["dns"];
+            assert_eq!(dns["servers"][0]["server"], "1.1.1.1");
+            assert!(dns["servers"][0].get("detour").is_none());
+            assert_eq!(dns["servers"][1]["server"], "10.8.0.1");
+            assert_eq!(dns["servers"][1]["detour"], "proxy");
+            assert_eq!(dns["final"], "remote");
+        }
+        let unsupported = import(&format!("route-nopull\n{text}"));
+        assert_eq!(
+            android_openvpn(&unsupported, Routing::All).err(),
+            Some(Error::Option)
+        );
+        let other = crate::import::parse_link("https://u:p@example.org:443").unwrap();
+        assert_eq!(
+            android_openvpn(&other, Routing::All).err(),
+            Some(Error::Credentials)
+        );
     }
 
     #[test]

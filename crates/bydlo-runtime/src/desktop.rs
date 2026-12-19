@@ -1,15 +1,18 @@
 //! Desktop session data. Credentials stay in memory and never enter the view model.
 #![cfg(not(target_os = "android"))]
 
-pub use crate::profiles::{MAX_PROFILES, ProfileError, Profiles};
 use crate::{
     components::Engine as Kind,
     engines::{self, Connection, Engine},
     safety::SafetyPolicy,
     storage::{Settings, Store},
 };
-pub use bydlo_core::import::{Subscription, parse_qr_image, parse_subscription};
-pub use bydlo_core::openvpn;
+pub use crate::{
+    import::{
+        Subscription, amneziawg_import, openvpn, openvpn_import, parse_qr_image, parse_subscription,
+    },
+    profiles::{MAX_PROFILES, ProfileError, Profiles},
+};
 pub use bydlo_platform::is_linux_root;
 
 /// The OS entry is the only source of truth. Never register development sessions.
@@ -66,60 +69,9 @@ pub fn set_autostart(policy: SafetyPolicy, enabled: bool) -> std::io::Result<()>
     }
 }
 
-/// Import a device profile without resolving peer names or exposing keys in metadata.
-pub fn amneziawg_import(
-    text: &str,
-    name: Option<String>,
-) -> Result<Subscription, bydlo_core::tunnel_import::Invalid> {
-    use bydlo_core::{
-        generate::amneziawg_conf,
-        profile::{Credentials, Profile, Secret},
-        tunnel_import::{Invalid, wireguard},
-    };
-    let wg = wireguard(text)?;
-    let (host, port) = wg.peers.first().ok_or(Invalid(1))?.endpoint.clone();
-    Ok(Subscription {
-        profiles: vec![ImportedProfile {
-            profile: Profile {
-                name,
-                host,
-                port,
-                protocol: Protocol::AmneziaWg,
-                transport: None,
-                security: None,
-                server_name: None,
-            },
-            credentials: Credentials::AmneziaWg(amneziawg_conf(&wg)),
-            options: Secret::new(Vec::new()),
-        }],
-        skipped: Vec::new(),
-    })
-}
-
-/// True when the text looks like an OpenVPN file rather than links or a subscription.
-pub fn is_openvpn(text: &str) -> bool {
-    text.lines().any(|line| {
-        let line = line.trim();
-        line == "client" || line == "tls-client" || line.starts_with("remote ")
-    })
-}
-
-/// One OpenVPN profile as an import batch. The caller attaches a login first if needed.
-pub fn openvpn_import(
-    config: openvpn::Config,
-    name: Option<String>,
-) -> Result<Subscription, openvpn::Error> {
-    if config.needs_credentials() {
-        return Err(openvpn::Error::Missing("login"));
-    }
-    Ok(Subscription {
-        profiles: vec![config.into_profile(name)?],
-        skipped: Vec::new(),
-    })
-}
 use bydlo_core::{
     generate::{Mode, Routing},
-    profile::{ImportedProfile, Protocol},
+    profile::Protocol,
 };
 use std::{
     net::{Ipv4Addr, SocketAddrV4},

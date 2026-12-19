@@ -13,7 +13,7 @@ use crate::{
 use bydlo_core::{
     engine::Engine,
     generate::{self, Mode, Routing},
-    profile::{ImportedProfile, Secret},
+    profile::{ImportedProfile, Protocol, Secret},
 };
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -102,6 +102,9 @@ impl<N: Native> Tunnel<N> {
         self.policy.ensure_allowed(GuardedAction::StartEngine)?;
         self.policy
             .ensure_allowed(GuardedAction::PrivilegedOperation)?;
+        if profile.profile.protocol == Protocol::OpenVpn {
+            return Ok(generate::android_openvpn(profile, routing)?);
+        }
         let input = generate::generate(Engine::SingBox, profile, Mode::Tun, routing)?;
         Ok(generate::android_tun(input.expose())?)
     }
@@ -179,14 +182,19 @@ impl<N: Native> Tunnel<N> {
 }
 
 #[cfg(target_os = "android")]
-pub use process::{begin, connect, disconnect, end, run, status, watch};
+pub use process::{active, begin, connect, disconnect, end, run, status, watch};
 
 #[cfg(target_os = "android")]
 mod process {
     use super::*;
     use crate::profiles::Profiles;
     use bydlo_platform::android::{engines::EngineLibrary, request_vpn};
-    use std::sync::OnceLock;
+    use std::sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    };
+
+    static SELECTED: AtomicUsize = AtomicUsize::new(0);
 
     fn tunnel() -> &'static Tunnel<&'static EngineLibrary> {
         static TUNNEL: OnceLock<Tunnel<&'static EngineLibrary>> = OnceLock::new();
@@ -206,9 +214,18 @@ mod process {
         let Some(profile) = profiles.items().nth(index) else {
             return;
         };
-        if tunnel().prepare(profile, routing).is_ok() && request_vpn().is_err() {
-            tunnel().end(Some(Error::Interface));
+        if tunnel().prepare(profile, routing).is_ok() {
+            SELECTED.store(index, Relaxed);
+            if request_vpn().is_err() {
+                tunnel().end(Some(Error::Interface));
+            }
         }
+    }
+
+    /// The profile of the current connection, for a window that opens later. Imports only
+    /// append profiles, so its index stays valid.
+    pub fn active() -> Option<usize> {
+        (!matches!(status(), Status::Idle | Status::Failed(_))).then(|| SELECTED.load(Relaxed))
     }
 
     /// Stops without blocking. The service sees that the engine has stopped and ends itself.
@@ -302,6 +319,20 @@ mod tests {
             assert!(!tunnel.run(7));
         }
         assert_eq!(LIBRARY.with(|l| l.starts.load(SeqCst)), 0);
+    }
+
+    #[test]
+    fn openvpn_runs_in_sing_box() {
+        let text = "client\ndev tun\nremote vpn.example.org 1194\n\
+                    <ca>\n-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n</ca>\n\
+                    <auth-user-pass>\nuser\nfake-secret\n</auth-user-pass>\n";
+        let config = bydlo_core::openvpn::parse(text).unwrap();
+        let profile = config.into_profile(None).unwrap();
+        let tunnel = tunnel("");
+        tunnel.prepare(&profile, Routing::All).unwrap();
+        assert!(tunnel.run(7));
+        assert!(matches!(tunnel.status(), Status::Connected { .. }));
+        tunnel.end(None);
     }
 
     #[test]

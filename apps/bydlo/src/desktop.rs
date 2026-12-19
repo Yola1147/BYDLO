@@ -1,5 +1,6 @@
 mod components;
 mod import;
+mod shared;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -12,7 +13,7 @@ use bydlo_runtime::{
     desktop,
     network::{Client, Https, Purpose, Request, RequestLog},
     safety::{EngineMode, SafetyPolicy},
-    storage::{Accent, Language as AppLanguage, Settings, Store, StoreError, Theme},
+    storage::{Settings, Store, StoreError},
 };
 use slint::{CloseRequestResponse, ComponentHandle};
 use std::{
@@ -34,35 +35,9 @@ use vpn::Vpn;
 mod generated {
     slint::include_modules!();
 }
-use bydlo_runtime::color::{self, Rgb};
-use generated::{
-    AccentPreset, ComponentRow, Desktop, Language, Metrics, Notice, Phase, RecoveryState,
-};
+use generated::{ComponentRow, Desktop, Language, Metrics, Notice, Phase, RecoveryState};
 
 impl Desktop {
-    fn prefs(&self) -> Settings {
-        Settings {
-            language: Some(match self.get_language() {
-                Language::Ru => AppLanguage::Ru,
-                Language::En => AppLanguage::En,
-            }),
-            theme: match self.get_theme() {
-                1 => Theme::Light,
-                2 => Theme::Dark,
-                _ => Theme::System,
-            },
-            accent: Rgb::parse(&self.get_accent_hex())
-                .map(Accent)
-                .unwrap_or_default(),
-            tinted: self.get_tinted(),
-            tray: self.get_minimize(),
-            retry: self.get_retry(),
-            bypass: self.get_except_ru(),
-            system_proxy: self.get_system_proxy(),
-            device_mode: self.get_device_mode(),
-            ..Settings::default()
-        }
-    }
     fn configure(&self, p: &Settings) -> Result<(), slint::SelectBundledTranslationError> {
         self.set_app_version(bydlo_runtime::VERSION.into());
         self.set_nix_package(option_env!("BYDLO_NIX_PACKAGE") == Some("1"));
@@ -71,74 +46,7 @@ impl Desktop {
         if let Ok(package) = Package::current(Id::OpenVpn) {
             self.set_openvpn_version(package.version().into());
         }
-        self.apply_language(match p.language.unwrap_or_default() {
-            AppLanguage::Ru => Language::Ru,
-            AppLanguage::En => Language::En,
-        })?;
-        let weak = self.as_weak();
-        self.on_select_language(move |language| {
-            if let Some(ui) = weak.upgrade()
-                && ui.apply_language(language).is_err()
-            {
-                ui.set_notice(Notice::LanguageSwitchFailed);
-            }
-        });
-        self.set_theme(p.theme as i32);
-        self.set_accent_presets(
-            Rc::new(slint::VecModel::from(
-                color::PRESETS
-                    .iter()
-                    .map(|&(seed, dark)| AccentPreset {
-                        hex: seed.to_string().into(),
-                        light: slint_color(seed),
-                        dark: slint_color(dark),
-                    })
-                    .collect::<Vec<_>>(),
-            ))
-            .into(),
-        );
-        self.apply_accent(p.accent);
-        let weak = self.as_weak();
-        self.on_pick_accent(move |text, typed| {
-            let Some(ui) = weak.upgrade() else {
-                return false;
-            };
-            // While typing, wait for all six digits instead of flashing #RGB colours.
-            let digits = text.trim().trim_start_matches('#').len();
-            match Rgb::parse(&text) {
-                Some(seed) if !typed || digits == 6 => {
-                    ui.apply_accent(Accent(seed));
-                    true
-                }
-                _ => false,
-            }
-        });
-        self.set_tinted(p.tinted);
-        self.set_minimize(p.tray);
-        self.set_retry(p.retry);
-        self.set_except_ru(p.bypass);
-        self.set_system_proxy(p.system_proxy);
-        self.set_device_mode(p.device_mode);
-        Ok(())
-    }
-
-    fn apply_accent(&self, accent: Accent) {
-        let palette = color::palette(accent.0);
-        self.set_accent_hex(accent.0.to_string().into());
-        self.set_accent_light(slint_color(palette.light));
-        self.set_accent_dark(slint_color(palette.dark));
-    }
-
-    fn apply_language(
-        &self,
-        language: Language,
-    ) -> Result<(), slint::SelectBundledTranslationError> {
-        slint::select_bundled_translation(match language {
-            Language::Ru => "ru",
-            Language::En => "en",
-        })?;
-        self.set_language(language);
-        Ok(())
+        self.show_settings(p)
     }
     fn menu(&self) -> MenuState {
         MenuState {
@@ -150,10 +58,6 @@ impl Desktop {
             enabled: self.get_can_toggle(),
         }
     }
-}
-
-fn slint_color(Rgb(r, g, b): Rgb) -> slint::Color {
-    slint::Color::from_rgb_u8(r, g, b)
 }
 
 type Network = Arc<Mutex<Client<Https>>>;

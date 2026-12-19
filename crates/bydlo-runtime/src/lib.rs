@@ -20,6 +20,7 @@ pub use bydlo_platform::android::init as init_android;
 pub mod desktop;
 #[cfg(not(target_os = "android"))]
 pub mod helper_setup;
+pub mod import;
 #[cfg(not(target_os = "android"))]
 pub mod migration;
 #[cfg(not(target_os = "android"))]

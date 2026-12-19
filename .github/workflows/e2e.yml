@@ -9,6 +9,8 @@ on:
   pull_request:
     paths:
       - "crates/bydlo-core/src/generate.rs"
+      - "crates/bydlo-core/src/generate/**"
+      - "crates/bydlo-core/src/openvpn/**"
       - "crates/bydlo-core/src/import.rs"
       - "crates/bydlo-runtime/src/engines/**"
       - "crates/bydlo-runtime/src/components.rs"

@@ -697,5 +697,7 @@ impl Config {
     }
 }
 
+mod sing_box;
+
 #[cfg(test)]
 mod tests;
