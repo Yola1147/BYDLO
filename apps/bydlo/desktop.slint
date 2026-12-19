@@ -221,31 +221,47 @@ component ModeChip inherits Command {
 
 component Dial inherits Command {
     in property <color> canvas;
-    border-radius: 10px;
+    in property <string> status;
+    in property <bool> empty;
+    private property <bool> compact: root.width < 350px;
+    accessible-label: status + ". " + label;
+    border-radius: 16px;
     border-width: 0px;
     background: root.ink;
     Rectangle {
         border-radius: root.border-radius;
         background: root.canvas;
-        opacity: root.pressed ? 0.16 : root.hovered ? 0.08 : 0;
+        opacity: root.pressed ? 0.12 : root.hovered ? 0.06 : 0;
         animate opacity { duration: 120ms * Metrics.motion-scale; }
     }
     Rectangle {
         x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
-        border-radius: 14px; border-width: 2px; border-color: root.ink;
+        border-radius: 20px; border-width: 2px; border-color: root.ink;
         opacity: root.focused ? 1 : 0;
     }
-    in property <bool> empty;
     HorizontalLayout {
-        alignment: center; spacing: 10px;
-        Image {
-            source: root.empty ? @image-url("../../ui/icons/clipboard.svg") : @image-url("../../ui/icons/power.svg");
-            colorize: root.canvas; width: 24px; height: 24px;
-            y: (parent.height - self.height) / 2;
+        padding-left: root.compact ? 16px : 24px;
+        padding-right: self.padding-left;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center; spacing: 5px; horizontal-stretch: 1;
+            Text {
+                text: root.status; color: root.canvas; font-weight: 700;
+                font-size: root.compact ? 22px : 28px; wrap: word-wrap;
+            }
+            Text {
+                text: root.label; color: root.canvas; font-size: 16px; font-weight: 500;
+                wrap: word-wrap;
+            }
         }
-        Text {
-            text: root.label; color: root.canvas; font-size: 17px; font-weight: 600;
-            vertical-alignment: center;
+        Rectangle {
+            width: root.compact ? 56px : 68px; height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2; background: root.canvas;
+            Image {
+                source: root.empty ? @image-url("../../ui/icons/clipboard.svg") : @image-url("../../ui/icons/power.svg");
+                colorize: root.ink; width: 32px; height: 32px;
+            }
         }
     }
 }
@@ -509,7 +525,7 @@ export component Desktop inherits Window {
     private property <color> line: dark ? #2a2a31 : #dedee4;
     private property <color> accent-color: accent-light;
     private property <color> highlight: dark ? accent-dark : accent-light;
-    private property <color> status-color: failed ? danger : waiting ? pending : phase == Phase.connected ? highlight : muted;
+    private property <color> status-color: failed ? danger : waiting ? pending : phase == Phase.connected ? highlight : ink;
     private property <[string]> pages: [@tr("VPN"), @tr("Tools"), @tr("Settings")];
     private property <[image]> symbols: [@image-url("../../ui/icons/vpn.svg"), @image-url("../../ui/icons/tools.svg"), @image-url("../../ui/icons/settings.svg")];
     out property <string> status: phase == Phase.connecting ? @tr("Connecting…") :
@@ -661,27 +677,10 @@ export component Desktop inherits Window {
                     height: root.wide ? parent.height : min(322px, parent.height * 0.50);
                     // Reserve the same space in every phase, including during import.
                     private property <length> inset: root.wide ? 32px : max(root.margin, (self.width - 460px) / 2);
-                    private property <length> top: max(4px, (self.height - (root.wide ? 270px : 172px)) / 2);
+                    private property <length> top: max(4px, (self.height - (root.wide ? 280px : 182px)) / 2);
                     HorizontalLayout {
                         x: connection.inset; width: parent.width - 2 * self.x;
-                        y: connection.top; height: 44px; spacing: 12px;
-                        Rectangle {
-                            width: 12px; height: 12px; border-radius: 6px; y: 16px;
-                            background: root.status-color;
-                        }
-                        Text {
-                            text: root.loading && root.profiles.length == 0 ? @tr("Updating profiles…") :
-                                root.failed ? @tr("Connection error") :
-                                root.phase == Phase.stopping ? @tr("Please wait") :
-                                root.phase == Phase.connected ? @tr("Connected") : root.status;
-                            color: root.ink; font-weight: 700;
-                            font-size: root.loading || root.failed || parent.width < 300px ? 22px : parent.width < 350px ? 27px : 32px;
-                            vertical-alignment: center; overflow: elide;
-                        }
-                    }
-                    HorizontalLayout {
-                        x: connection.inset; width: parent.width - 2 * self.x;
-                        y: connection.top + 44px; height: Metrics.target; spacing: 8px;
+                        y: dial.y + dial.height + 8px; height: Metrics.target; spacing: 8px;
                         Text {
                             horizontal-stretch: 1;
                             text: root.selected >= 0 && root.selected < root.profiles.length ? root.profiles[root.selected].name : "";
@@ -701,9 +700,13 @@ export component Desktop inherits Window {
                     }
                     dial := Dial {
                         x: connection.inset; width: parent.width - 2 * self.x;
-                        height: 58px;
-                        y: connection.top + 44px + Metrics.target + 20px;
-                        ink: root.phase == Phase.connected || root.waiting ? root.ink : root.highlight;
+                        height: 128px;
+                        y: connection.top;
+                        status: root.loading && root.profiles.length == 0 ? @tr("Updating profiles…") :
+                            root.failed ? @tr("Connection error") :
+                            root.phase == Phase.stopping ? @tr("Please wait") :
+                            root.phase == Phase.connected ? @tr("Connected") : root.status;
+                        ink: root.status-color;
                         canvas: root.canvas;
                         empty: root.profiles.length == 0;
                         enabled: root.can-toggle || (self.empty && !root.loading && !root.waiting && root.phase == Phase.idle);
