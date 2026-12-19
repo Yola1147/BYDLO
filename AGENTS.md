@@ -7,7 +7,8 @@ This file is the **single** instruction file for coding agents working on this r
 Keep `CLAUDE.md` as a one-line import of `AGENTS.md`. Do not duplicate these rules elsewhere.
 
 **BYDLO 0.9 is a rewrite in Rust** with a deliberately smaller feature set. Before changing anything, read
-`docs/adr/` (accepted decisions) and `docs/ROADMAP.md` (tasks; epic issue #538). The C# 0.4 code base
+`docs/adr/` (accepted decisions) and `docs/ROADMAP.md` (release criteria and tasks for the
+[0.9.0 milestone](https://github.com/endercodezz/BYDLO/milestone/10)). The C# 0.4 code base
 lives in the `legacy/0.4` branch and receives only critical fixes; its own rules are in that branch's
 `CLAUDE.md`. When a task conflicts with an ADR, the ADR wins; propose a new ADR instead of
 silently diverging. Do not add features outside `docs/adr/0006-scope-0.9.md`.
