@@ -67,8 +67,8 @@ class TunnelService : VpnService() {
         val tun = try {
             establish(settings)
         } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-            // Never silently change the user’s routing policy for a missing package.
-            null
+            Native.end(Native.EXCLUDED_APP)
+            return finish(startId)
         } catch (e: RuntimeException) {
             null
         }

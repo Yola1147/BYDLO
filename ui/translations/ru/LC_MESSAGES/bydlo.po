@@ -1186,3 +1186,11 @@ msgstr "Приложения вне VPN (имена пакетов через з
 msgctxt "Desktop"
 msgid "org.example.app, org.example.chat"
 msgstr "org.example.app, org.example.chat"
+
+msgctxt "Desktop"
+msgid "Check the package names in Settings and make sure the excluded apps are installed."
+msgstr "Проверьте имена пакетов в настройках и убедитесь, что исключённые приложения установлены."
+
+msgctxt "Desktop"
+msgid "Enable an engine for this profile in Settings → Advanced."
+msgstr "Включите движок для этого профиля в разделе «Настройки → Дополнительно»."

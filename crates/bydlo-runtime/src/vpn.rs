@@ -31,6 +31,8 @@ pub enum Error {
     Engine(#[from] engines::Error),
     #[error("the user did not allow the VPN connection")]
     Permission,
+    #[error("invalid or missing excluded application")]
+    ExcludedApp,
     #[error("Android did not create the VPN interface")]
     Interface,
 }
@@ -135,10 +137,10 @@ fn plan(
     })
 }
 
-fn exclude_apps(interface: &mut String, apps: &str) -> Result<(), engines::Error> {
+fn exclude_apps(interface: &mut String, apps: &str) -> Result<(), Error> {
     // Package names must never introduce extra Builder commands.
     if apps.len() > 4096 {
-        return Err(generate::Error::Option.into());
+        return Err(Error::ExcludedApp);
     }
     for name in apps
         .split(',')
@@ -151,7 +153,7 @@ fn exclude_apps(interface: &mut String, apps: &str) -> Result<(), engines::Error
                     && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
             })
         {
-            return Err(generate::Error::Option.into());
+            return Err(Error::ExcludedApp);
         }
         let _ = writeln!(interface, "exclude {name}");
     }
@@ -214,8 +216,8 @@ impl<N: Native> Tunnel<N> {
                 Ok(device)
             }
             Err(error) => {
-                shared.status = Status::Failed(error.into());
-                Err(error.into())
+                shared.status = Status::Failed(error);
+                Err(error)
             }
         }
     }
@@ -225,12 +227,15 @@ impl<N: Native> Tunnel<N> {
         profile: &ImportedProfile,
         routing: Routing<'_>,
         options: &AndroidOptions,
-    ) -> Result<Plan, engines::Error> {
-        self.policy.ensure_allowed(GuardedAction::StartEngine)?;
+    ) -> Result<Plan, Error> {
+        self.policy
+            .ensure_allowed(GuardedAction::StartEngine)
+            .map_err(engines::Error::from)?;
         let mut plan = plan(profile, routing, options)?;
         if let Some(interface) = &mut plan.interface {
             self.policy
-                .ensure_allowed(GuardedAction::PrivilegedOperation)?;
+                .ensure_allowed(GuardedAction::PrivilegedOperation)
+                .map_err(engines::Error::from)?;
             exclude_apps(interface, &options.excluded_apps)?;
         }
         Ok(plan)
@@ -491,6 +496,13 @@ mod tests {
             assert_eq!(tunnel.status(), Status::Failed(error));
             assert_eq!(tunnel.begin(), None);
             assert!(!tunnel.run(Some(7)));
+            let profile = bydlo_core::import::parse_link(LINK).unwrap();
+            let options = AndroidOptions {
+                proxy: true,
+                ..Default::default()
+            };
+            assert_eq!(tunnel.prepare(&profile, Routing::All, &options), Err(error));
+            assert!(!tunnel.run(None));
         }
         assert_eq!(LIBRARY.with(|l| l.starts.load(SeqCst)), 0);
     }
@@ -553,7 +565,10 @@ mod tests {
         );
         tunnel.end(None);
         options.excluded_apps = "org.example.app\nroute 0.0.0.0 0".into();
-        assert!(tunnel.prepare(&profile, Routing::All, &options).is_err());
+        assert_eq!(
+            tunnel.prepare(&profile, Routing::All, &options),
+            Err(Error::ExcludedApp)
+        );
         assert_eq!(tunnel.begin(), None);
     }
 
