@@ -365,13 +365,22 @@ async fn retry_budget_reaps_each_crash_and_stops_at_limit() {
         );
         let mut events = s.logs();
         let (_tx, rx) = oneshot::channel();
+        let (first_start, connected) = oneshot::channel();
         let result = timeout(
             Duration::from_secs(2),
-            run_connection(s, &local(&p, &tmp), retries, Duration::ZERO, rx),
+            run_tracked(
+                s,
+                &local(&p, &tmp),
+                retries,
+                Duration::ZERO,
+                rx,
+                Some(first_start),
+            ),
         )
         .await
         .unwrap();
         assert_eq!(result, Err(Error::Exited));
+        connected.await.unwrap();
         for _ in 0..=retries {
             assert_eq!(events.try_recv().unwrap(), Event::Started);
             assert_eq!(events.try_recv().unwrap(), Event::Error);

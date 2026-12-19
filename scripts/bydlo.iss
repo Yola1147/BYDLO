@@ -87,7 +87,7 @@ Type: files; Name: "{app}\components\*"
 Type: filesandordirs; Name: "{app}\sources"
 
 [Icons]
-Name: "{autoprograms}\BYDLO"; Filename: "{app}\bydlo.exe"
+Name: "{autoprograms}\BYDLO"; Filename: "{app}\bydlo.exe"; AppUserModelID: "org.bydlo.desktop"
 Name: "{autodesktop}\BYDLO"; Filename: "{app}\bydlo.exe"; Tasks: desktopicon
 
 [Run]

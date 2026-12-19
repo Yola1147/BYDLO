@@ -42,6 +42,7 @@
 
 | Функция | Windows | Linux | macOS | Android |
 |---|---|---|---|---|
+| Уведомление о потере соединения | ✅ установленное приложение | ✅ при наличии notify-send | ✅ через osascript | — |
 | Трей | ✅ | ✅ нужен StatusNotifierItem ⁹ | ✅ | ❌ вместо него уведомление ✅ ¹³ и плитка 🔜 |
 | Автозапуск | ✅ HKCU Run | ✅ XDG autostart | ✅ LaunchAgent | 🔜 «Постоянная VPN» |
 | Ключ хранилища секретов | ✅ Credential Manager | ✅ Secret Service | ✅ Keychain | ✅ Android Keystore |

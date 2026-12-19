@@ -287,6 +287,8 @@ export component Desktop inherits Window {
         ? @tr("Nix · To update, run nix flake update bydlo in your system configuration, then nixos-rebuild switch. For nix run, add --refresh.") : "";
     in property <string> openvpn-version;
     in property <string> local-proxy;
+    in property <bool> connection-lost;
+    out property <string> loss-message: @tr("VPN connection lost.");
     out property <string> tray-open: @tr("Open");
     out property <string> tray-toggle: phase == Phase.idle ? @tr("Connect") : @tr("Disconnect");
     out property <string> tray-quit: @tr("Quit");

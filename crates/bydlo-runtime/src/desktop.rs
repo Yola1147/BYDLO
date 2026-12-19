@@ -15,6 +15,16 @@ pub use crate::{
 };
 pub use bydlo_platform::is_linux_root;
 
+/// Best effort. Notification services may be absent or blocked by user preferences.
+pub fn notify_disconnect(message: String) {
+    let policy = SafetyPolicy::from_process();
+    if !policy.is_safe_dev() && policy.engine_mode() != crate::safety::EngineMode::Mock {
+        drop(tokio::task::spawn_blocking(move || {
+            bydlo_platform::notification::show(&message)
+        }));
+    }
+}
+
 /// The OS entry is the only source of truth. Never register development sessions.
 fn login_entry(policy: SafetyPolicy) -> std::io::Result<impl bydlo_platform::autostart::Autostart> {
     let policy = policy.with_process();
@@ -102,6 +112,7 @@ impl Profiles {
         );
         let proxy = options.system_proxy;
         let (stop, shutdown) = oneshot::channel();
+        let (first_start, connected) = oneshot::channel();
         let (engine, meter) = engines::session_with_options(policy, proxy, log);
         let state = engine.state();
         let task = tokio::spawn(async move {
@@ -123,18 +134,20 @@ impl Profiles {
                 },
                 selection: options.engine.map(|kind| (kind, None)),
             };
-            engines::run_connection(
+            engines::run_tracked(
                 engine,
                 &connection,
                 if prefs.retry { RECONNECT_ATTEMPTS } else { 0 },
                 RECONNECT_DELAY,
                 shutdown,
+                Some(first_start),
             )
             .await
         });
         Some(Session {
             meter,
             stop: Some(stop),
+            connected,
             state,
             task,
         })
@@ -170,6 +183,7 @@ impl Options {
 pub struct Session {
     meter: watch::Receiver<crate::network::counters::Meter>,
     stop: Option<oneshot::Sender<()>>,
+    connected: oneshot::Receiver<()>,
     state: watch::Receiver<engines::State>,
     pub task: tokio::task::JoinHandle<Result<(), engines::Error>>,
 }
@@ -189,6 +203,11 @@ impl Session {
                 .traffic
                 .map(|traffic| (traffic.received, traffic.sent)),
         }
+    }
+
+    /// Called only on terminal failure, after the retry loop has finished.
+    pub fn take_disconnect(&mut self) -> bool {
+        self.stop.is_some() && self.connected.try_recv().is_ok()
     }
 
     pub fn stop(&mut self) {
@@ -365,6 +384,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_a_started_session_can_report_one_loss() {
+        let (stop, _shutdown) = oneshot::channel();
+        let (first_start, connected) = oneshot::channel();
+        let mut session = Session {
+            stop: Some(stop),
+            connected,
+            meter: watch::channel(Default::default()).1,
+            state: watch::channel(engines::State::Stopped).1,
+            task: tokio::spawn(async { Err(engines::Error::Exited) }),
+        };
+        assert!(!session.take_disconnect());
+        first_start.send(()).unwrap();
+        assert_eq!(
+            (&mut session.task).await.unwrap(),
+            Err(engines::Error::Exited)
+        );
+        assert!(session.take_disconnect());
+        assert!(!session.take_disconnect());
+    }
+
+    #[tokio::test]
     async fn imported_credentials_never_reach_labels_and_mock_disconnects() {
         let mut profiles = Profiles::default();
         let data = parse_subscription("socks://user:secret@example.org:1234#Tokyo").unwrap();
@@ -390,6 +430,7 @@ mod tests {
             .unwrap();
         assert_eq!(session.stats().bytes, None);
         session.stop();
-        session.task.await.unwrap().unwrap();
+        (&mut session.task).await.unwrap().unwrap();
+        assert!(!session.take_disconnect());
     }
 }

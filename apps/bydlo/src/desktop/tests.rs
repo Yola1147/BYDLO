@@ -174,6 +174,10 @@ fn mock_desktop_session() {
         "01:02:03 UTC · Latency · example.org"
     );
     assert_eq!(ui.menu().labels, ["Open", "Connect", "Quit"]);
+    ui.set_connection_lost(true);
+    assert_eq!(ui.menu().tooltip, "BYDLO · VPN connection lost.");
+    ui.set_connection_lost(false);
+    assert_eq!(ui.menu().tooltip, "BYDLO · Disconnected");
     ui.invoke_select_language(Language::Ru);
     assert_eq!(ui.get_status(), "Отключено");
     assert_eq!(ui.prefs().language, Some(AppLanguage::Ru));
