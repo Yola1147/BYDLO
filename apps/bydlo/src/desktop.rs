@@ -32,7 +32,7 @@ use vpn::Vpn;
 mod generated {
     slint::include_modules!();
 }
-use generated::{ComponentRow, Desktop, Metrics, Notice, Phase, RecoveryState};
+use generated::{ComponentRow, Desktop, Language, Metrics, Notice, Phase, RecoveryState};
 
 impl Desktop {
     fn configure(&self, p: &Settings) -> Result<(), slint::SelectBundledTranslationError> {

@@ -1,9 +1,9 @@
 use super::*;
-use super::{generated::Language, updates::format_request};
 use super::{
     generated::ProfileRow,
     import::{Import, ProfileUpdate},
     tools::{telegram, zapret},
+    updates::format_request,
 };
 use bydlo_runtime::network::{Purpose, Request, RequestLog};
 use bydlo_runtime::storage::{Accent, Language as AppLanguage, Theme};
