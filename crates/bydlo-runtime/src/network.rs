@@ -1,4 +1,5 @@
 //! One application HTTP entry point. No startup tasks or implicit redirects.
+#[cfg(not(target_os = "android"))]
 pub(crate) mod counters;
 use crate::{
     safety::{EngineMode, SafetyPolicy},
@@ -83,6 +84,7 @@ impl RequestLog {
     }
 
     /// Resolve a peer only during an explicit device connection.
+    #[cfg(not(target_os = "android"))]
     pub(crate) async fn peer_ip(&self, host: &str) -> Option<std::net::IpAddr> {
         crate::safety::ensure_process_allows(crate::safety::GuardedAction::StartEngine).ok()?;
         self.record(Purpose::PeerLookup, host);
